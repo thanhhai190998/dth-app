@@ -127,6 +127,8 @@
     const groups = V.items().map(g => ({ ...g, items: g.items.filter(canItem) })).filter(g => g.items.length);
     if (App.user.admin) groups.push({ key: 'adm', label: 'Quản trị', ic: 'shield', color: 'var(--g7)', items: [
       { key: '_admin', label: 'Phân quyền', ic: 'shield', desc: 'Người dùng & quyền', href: '#/admin', color: 'var(--g7)' },
+      // Người dùng trực tuyến: máy chủ cũng chỉ trả cho quản trị viên chính
+      ...(App.user.owner ? [{ key: '_online', label: 'Người dùng trực tuyến', ic: 'wifi', desc: 'Ai đang dùng app', href: '#/admin/online', color: 'var(--g7)' }] : []),
       { key: 'ALBUM', label: 'Quản lý album', ic: 'image', desc: 'Thêm, sửa album ảnh', color: 'var(--g7)' },
       { key: '_settings', label: 'Cài đặt', ic: 'gear', desc: 'Mật khẩu chủ, cài app', href: '#/settings', color: 'var(--g7)' }
     ] });

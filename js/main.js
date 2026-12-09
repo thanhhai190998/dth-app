@@ -22,7 +22,7 @@
     headIcon() {
       const p = (location.hash.replace(/^#/, '').split('?')[0]).split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
       if (p[0] === 'settings') return { ic: 'gear', color: 'var(--g6)' };
-      if (p[0] === 'admin') return { ic: 'users', color: 'var(--g7)' };
+      if (p[0] === 'admin') return { ic: p[1] === 'online' ? 'wifi' : 'users', color: 'var(--g7)' };
       const k = p[1]; if (!k || !window.SCHEMA) return null;
       if (/^HINH_ANH|^ALBUM$/.test(k)) return { ic: 'image', color: 'var(--g5)' };
       for (const g of SCHEMA.groups) for (const it of g.items) if (it.key === k || it.table === k) return { ic: it.ic, color: g.color };
@@ -216,6 +216,7 @@
       else if (p[0] === 'f') await Views.form(p[1], p[2], params);
       else if (p[0] === 'admin' && !p[1]) await Admin.users();
       else if (p[0] === 'admin' && p[1] === 'u') await Admin.user(p[2]);
+      else if (p[0] === 'admin' && p[1] === 'online') await Admin.online();
       else if (p[0] === 'settings') await Admin.settings();
       else App.notFound();
       if (keep) window.scrollTo(0, y);
@@ -362,6 +363,14 @@
         failStart(e);
       });
     }
+    // Trang "Người dùng trực tuyến": app đang mở trên màn hình (không khoá PIN) báo máy chủ 2 phút/lần; mọi lần gọi máy chủ khác cũng tính
+    let pingAt = Date.now();
+    const ping = () => {
+      if (document.hidden || Lock.locked || !navigator.onLine || Date.now() - pingAt < 60000) return;
+      pingAt = Date.now(); API.ping().catch(() => {});
+    };
+    setInterval(ping, 120000);
+    document.addEventListener('visibilitychange', ping);
     setTimeout(() => DB.prefetch(), 1200);   // tải ngầm các mục còn lại
     // Quay lại app sau hơn 5 phút (app để chạy nền trên điện thoại) → cập nhật ngầm trang đang xem
     let hiddenAt = 0;

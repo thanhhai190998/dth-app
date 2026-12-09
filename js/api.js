@@ -98,6 +98,14 @@
     }).catch(() => {}).finally(() => { exchanging = null; }));
   }
 
+  // Loại máy + phiên bản app — máy chủ ghi cùng "lần cuối thấy" (trang Người dùng trực tuyến của quản trị viên chính)
+  const client = () => {
+    const ua = navigator.userAgent || '';
+    const app = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+    const ios = /iP(hone|ad|od)/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    return { v: CFG().version, d: (app ? 'App' : 'Trình duyệt') + ' · ' + (ios ? 'iPhone/iPad' : /Android/i.test(ua) ? 'Android' : 'Máy tính') };
+  };
+
   async function call(action, payload, retry = true) {
     if (!CFG().apiUrl) throw new Error('Chưa cấu hình apiUrl trong js/config.js');
     if (!Auth.hasSession()) {
@@ -105,7 +113,7 @@
       await exchange();
     }
     const cred = Auth.hasSession() ? { session: Auth.session } : { token: Auth.token };
-    const j = await post(Object.assign({ action }, cred, payload || {}));
+    const j = await post(Object.assign({ action }, cred, { client: client() }, payload || {}));
     if (!j.ok) {
       // Phiên / token hết hạn hoặc đã bị huỷ → bỏ đi, thử lại (cần thì hiện màn hình đăng nhập Google)
       if (j.error === 'AUTH' && retry) { if (cred.session) Auth.clearSession(); else Auth.clear(); return call(action, payload, false); }
@@ -135,6 +143,9 @@
     musicGet: () => call('musicGet'),
     musicSave: d => call('musicSave', d),
     logoutAll: () => call('logoutAll'),
+    // App đang mở trên màn hình báo máy chủ (không bật màn hình đăng nhập khi phiên đã hết)
+    ping: () => (Auth.hasSession() || Auth.tokenValid() ? call('ping', {}, false) : Promise.resolve(0)),
+    online: () => call('online'),                                         // người dùng trực tuyến (chỉ quản trị viên chính)
     signOut: () => Auth.signOut()
   };
 })();

@@ -296,6 +296,16 @@
     },
     async signOut() { /* demo: không làm gì */ },
     async logoutAll() { await wait(); return 0; },
+    async ping() { await wait(); me(); (state.seen = state.seen || {})[currentEmail()] = Date.now(); return Date.now(); },
+    // Demo: thời điểm "lần cuối thấy" giả cho các tài khoản mẫu (thật: máy chủ ghi mỗi lần app gọi)
+    async online() {
+      await wait(); const u = me(), now = Date.now(), ver = window.APP_CONFIG.version;
+      if (!u.owner) throw new Error('Chỉ quản trị viên chính xem được người dùng trực tuyến');
+      const fake = [[2 * 60e3, 'App · Android', ver], [3 * 3600e3, 'Trình duyệt · Máy tính', ver], [26 * 3600e3, 'App · iPhone/iPad', '0.16.1'], [0]];
+      return { now, onlineMs: 300000, users: [{ email: OWNER, name: 'Quản trị viên (demo)', owner: true, admin: true, active: true, t: now, v: ver, d: 'Trình duyệt · Máy tính' }]
+        .concat(state.users.map((x, i) => { const f = fake[i % fake.length], s = (state.seen || {})[x.Email];
+          return { email: x.Email, name: x.Ho_ten, owner: false, admin: !!x.Admin, active: !!x.Kich_hoat, t: s || (f[0] ? now - f[0] : 0), v: f[2] || '', d: f[1] || '' }; })) };
+    },
 
     // Nghe nhạc (demo): bài hát giả, âm thanh tạo bằng code (giai điệu ngắn ~25 giây)
     async songs() { await wait(); musicCan(); return DEMO_SONGS.map(s => ({ ...s })); },

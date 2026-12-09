@@ -573,6 +573,16 @@ input[type=file] { padding: 7px; }
 .uinfo { display: flex; align-items: center; gap: 12px; }
 .uinfo > div { flex: 1; min-width: 0; }
 @media (max-width: 759px) { .uinfo .ladd { display: none; } }
+/* ---- Người dùng trực tuyến (giống app TCXL) ---- */
+.onl-h { align-items: center; }
+.onl-sec { margin: 18px 4px 8px; font-size: 15px; }
+.onl-av { position: relative; overflow: visible; }
+.onl-av i { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--card); background: #9aa3b2; }
+.onl-av i.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+.onl-old { color: var(--warn); font-weight: 600; }
+.onl-last { white-space: nowrap; }
+.onl-none { padding: 14px 16px; }
+.onl-note { margin: 14px 4px 0; line-height: 1.5; }
 .sw-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; }
 .sw-row span { display: grid; gap: 2px; }
 .sw-row small { color: var(--muted); font-size: 12.5px; }
