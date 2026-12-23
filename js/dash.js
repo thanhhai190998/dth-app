@@ -16,14 +16,14 @@
     const n = Math.abs(v), s = v < 0 ? '−' : '';
     if (n >= 1e9) return s + nf(n / 1e9, n < 1e10 ? 1 : 0) + ' tỷ';
     if (n >= 1e6) return s + nf(n / 1e6, n < 1e7 ? 1 : 0) + ' tr';
-    if (n >= 1e3) return s + nf(n / 1e3, 0) + ' N';
+    if (n >= 1e3) return s + nf(n / 1e3, n < 1e4 ? 1 : 0) + 'k';
     return s + nf(n, 0);
   };
   const pct = x => nf(x, 0) + '%';
   const niceMax = m => {
     if (m <= 0) return 1;
     const p = Math.pow(10, Math.floor(Math.log10(m)));
-    for (const f of [1, 2, 2.5, 5, 10]) if (f * p >= m) return f * p;
+    for (const f of [1, 2, 4, 6, 8, 10]) if (f * p >= m) return f * p;   // chia đôi vẫn ra số tròn (vạch giữa của trục)
     return 10 * p;
   };
 
@@ -52,21 +52,84 @@
   // ---------------- Thành phần giao diện ----------------
   const filterRow = (key, opts, cur) => `<div class="dfilter" data-fk="${key}">${opts.map(o =>
     `<button type="button" class="chip2 ${o.v === cur ? 'on' : ''}" data-v="${esc(o.v)}">${esc(o.l)}</button>`).join('')}</div>`;
-  const tile = k => `<${k.href ? `a href="${k.href}"` : 'div'} class="kcard ${k.cls || ''}">
-    <span class="kic">${Icon(k.ic)}</span><span class="kn">${esc(k.v)}${k.u ? `<small>${esc(k.u)}</small>` : ''}</span><span class="kl">${esc(k.l)}</span>
-    ${k.delta ? `<span class="kd ${k.delta.cls}">${esc(k.delta.t)}</span>` : ''}</${k.href ? 'a' : 'div'}>`;
-  const card = (title, ic, color, body, extra = '', cls = '') => `<section class="card dcard ${cls}" style="--gc:${color}"><div class="dc-h"><span class="gic" style="--gc:${color}">${Icon(ic)}</span>
+  // Ô số liệu: nhãn trên, số lớn dưới, biểu tượng góc phải. k.ring = 0–100 → vòng tỷ lệ quanh biểu tượng; k.jump → cuộn tới thẻ trong trang
+  const ring = (p, ic) => `<span class="kring"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" class="kr-t"/>${p > 0
+    ? `<circle cx="22" cy="22" r="19" class="kr-f" pathLength="100" stroke-dasharray="${Math.min(100, p).toFixed(1)} 100" transform="rotate(-90 22 22)"/>` : ''}</svg>${Icon(ic)}</span>`;
+  const tile = k => { const tag = k.href ? 'a' : k.jump ? 'button' : 'div';
+    return `<${tag} ${k.href ? `href="${k.href}"` : k.jump ? `type="button" data-jump="${k.jump}"` : ''} class="kcard st ${k.cls || ''}" ${k.c ? `style="--kc:${k.c}"` : ''}>
+    <span class="kl">${esc(k.l)}</span>${k.ring != null ? ring(k.ring, k.ic) : `<span class="kic">${Icon(k.ic)}</span>`}
+    <span class="kn">${esc(k.v)}${k.u ? `<small>${esc(k.u)}</small>` : ''}</span>${k.delta ? `<span class="kd ${k.delta.cls}">${esc(k.delta.t)}</span>` : ''}</${tag}>`; };
+  // Ô đôi: việc chưa xong / đã xong + thanh tiến độ
+  const pair = k => { const n = k.open + k.done, p = n ? k.done / n * 100 : 0;
+    return `<a class="kcard kpair" href="${k.href}" style="--kc:${k.c}"><span class="kic">${Icon(k.ic)}</span>
+    <span class="kp-h"><b>${esc(k.l)}</b><small>${n ? `xong ${nf(k.done, 0)} / ${nf(n, 0)} ${esc(k.u)}` : 'chưa có dữ liệu'}</small></span>
+    <span class="kp-n"><span><b>${nf(k.open, 0)}</b> ${esc(k.lo)}</span><span><b>${nf(k.done, 0)}</b> ${esc(k.ld)}</span></span>
+    <span class="kp-b" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(p)}" aria-label="${esc(k.l)}: xong ${pct(p)}"><i style="width:${p.toFixed(1)}%"></i></span></a>`; };
+  const card = (title, ic, color, body, extra = '', cls = '', o = {}) => `<section class="card dcard ${cls}" style="--gc:${color}${o.order ? `;order:${o.order}` : ''}" ${o.sec ? `data-sec="${o.sec}"` : ''}><div class="dc-h"><span class="gic" style="--gc:${color}">${Icon(ic)}</span>
     <h3>${esc(title)}</h3>${extra}</div>${body}</section>`;
   const none = msg => `<div class="dnone">${Icon('check', 'sm')} ${esc(msg || 'Không có')}</div>`;
 
-  // Thanh ngang (1 series, 1 màu): giá trị ở đầu thanh, bấm được nếu có href
-  const bars = (rows, { cls = 's1', fmt = U.int, share = false } = {}) => {
+  // Xếp thẻ theo hàng trên máy tính (lưới 12 cột): mỗi hàng 2 thẻ, rộng hẹp xen kẽ; lẻ thì thẻ cuối rộng cả hàng. list: [cls => html thẻ]
+  const pairs = (list, ws = [[5, 7], [7, 5], [6, 6]]) => list.map((f, i) => f(i === list.length - 1 && i % 2 === 0 ? 'w12' : 'w' + ws[(i >> 1) % ws.length][i % 2])).join('');
+  // "FA: For Approval" → mã "FA" + chữ "For Approval"
+  const code = s => { const m = String(s).match(/^([A-Z]{1,2})\s*:\s*(.+)$/); return m ? { tag: m[1], text: m[2] } : { text: String(s) }; };
+
+  // Thanh ngang: nhãn + số ở trên, thanh ở dưới; 1 màu (màu thẻ), r.c = màu riêng (trạng thái); bấm được nếu có href
+  const bars = (rows, { cls = 's1', fmt = U.int, share = false, lim = 0 } = {}) => {
     if (!rows.length) return none('Không có dữ liệu');
     const max = Math.max(...rows.map(r => r.value), 1), total = rows.reduce((s, r) => s + r.value, 0) || 1;
-    return `<div class="hbars">${rows.map(r => `<${r.href ? `a href="${r.href}"` : 'div'} class="hb" ${r.goi ? `data-goi="${esc(r.goi)}"` : ''} title="${esc(r.label + ': ' + fmt(r.value))}">
-      <span class="hb-l">${esc(r.label)}</span>
-      <span class="hb-t"><span class="hb-f ${cls}" style="width:${Math.max(1.5, r.value / max * 100)}%"></span></span>
-      <span class="hb-v">${esc(fmt(r.value))}${share ? ` <i>${pct(r.value / total * 100)}</i>` : ''}</span></${r.href ? 'a' : 'div'}>`).join('')}</div>`;
+    const one = r => `<${r.href ? `a href="${r.href}"` : 'div'} class="hb" ${r.c ? `style="--gc:${r.c}"` : ''} ${r.goi ? `data-goi="${esc(r.goi)}"` : ''} title="${esc(r.label + ': ' + fmt(r.value))}">
+      <span class="hb-l">${code(r.label).tag ? `<i class="hb-g">${esc(code(r.label).tag)}</i>` : ''}<span>${esc(code(r.label).text)}</span></span>
+      <span class="hb-v">${esc(fmt(r.value))}${share ? ` <i>${pct(r.value / total * 100)}</i>` : ''}</span>
+      <span class="hb-t"><span class="hb-f ${cls}" style="width:${Math.max(1.5, r.value / max * 100)}%"></span></span></${r.href ? 'a' : 'div'}>`;
+    // lim: chỉ hiện các dòng lớn nhất, phần còn lại gấp vào "… khác" (bấm để mở)
+    const top = lim && rows.length > lim + 1 ? rows.slice(0, lim) : rows, rest = rows.slice(top.length);
+    return `<div class="hbars">${top.map(one).join('')}</div>${rest.length ? `<details class="hb-x"><summary>${rest.length} mục khác<b>${esc(fmt(rest.reduce((s, r) => s + r.value, 0)))}</b></summary><div class="hbars">${rest.map(one).join('')}</div></details>` : ''}`;
+  };
+
+  // Hạn trả lời 14 ngày tới: mỗi ngày 1 ô, có hạn thì hiện số transmittal (1 bản → bấm mở luôn)
+  const dueStrip = rs => {
+    const today = U.today(), by = new Map();
+    rs.forEach(r => { const d = U.isoOf(DB.val('Cong_viec', r, 'Deadline')), n = d ? U.daysBetween(today, d) : -1; if (n >= 0 && n < 14) by.set(n, [...(by.get(n) || []), r]); });
+    if (!by.size) return '';
+    return `<div class="dstrip" aria-label="Hạn trả lời 14 ngày tới">${Array.from({ length: 14 }, (_, i) => {
+      const d = U.addDays(today, i), x = by.get(i) || [], wd = d.getDay(), one = x.length === 1;
+      const names = x.map(r => DB.title('Cong_viec', r)).join(', ');
+      return `<${one ? `a href="#/r/Cong_viec/${encodeURIComponent(DB.keyOf('Cong_viec', x[0]))}"` : 'span'} class="ds${wd % 6 ? '' : ' we'}${i ? '' : ' td'}${x.length ? i <= 3 ? ' warn' : ' on' : ''}" title="${esc(U.fmtDate(d) + (x.length ? ' · hạn: ' + names : ''))}">
+        <small>${wd ? 'T' + (wd + 1) : 'CN'}</small><b>${d.getDate()}</b><i>${x.length || ''}</i></${one ? 'a' : 'span'}>`; }).join('')}</div>`;
+  };
+  // Transmittal đang chờ: gói, số, người giao, hạn + thanh số ngày đã dùng
+  const waitRows = (rs, lim) => `<div class="wrs">${rs.slice(0, lim).map(r => {
+    const b = DB.badge('Cong_viec', r), g = String(r.Goi_thau || '').slice(0, 5), dl = DB.val('Cong_viec', r, 'Deadline'), who = DB.show('Cong_viec', r, 'Nguoi_giaoviec', true);
+    const total = U.daysBetween(r.Date_Incoming, dl), used = U.daysBetween(r.Date_Incoming, U.today()), p = total > 0 ? Math.max(3, Math.min(100, used / total * 100)) : 100;
+    return `<a class="wr ${b ? b.cls : ''}" href="#/r/Cong_viec/${encodeURIComponent(DB.keyOf('Cong_viec', r))}"><span class="lead tx" style="--gc:${Views.toneOf(g)}">${esc(g || '—')}</span>
+      <span class="wr-m"><b>${esc(DB.title('Cong_viec', r))}</b><small>${[dl && 'Hạn ' + esc(U.fmtDate(dl)), who && 'giao: ' + who].filter(Boolean).join(' · ')}</small></span>${Views.badgeHtml(b)}
+      <span class="wr-b" title="${esc(total > 0 ? `Đã qua ${used} / ${total} ngày` : '')}"><i style="width:${p.toFixed(1)}%"></i></span></a>`; }).join('')}</div>`;
+  // Lịch sắp tới gom theo ngày
+  const agenda = evs => {
+    const today = U.today(), days = new Map(), F = Cal.fmt;
+    evs.forEach(ev => { const k = F.key(ev.s) < today ? today : F.key(ev.s); if (!days.has(k)) days.set(k, []); days.get(k).push(ev); });
+    return `<div class="agn">${[...days].map(([k, es]) => { const n = U.daysBetween(today, k), d = U.parseDate(k);
+      return `<div class="ag-d ${n ? '' : 'td'}"><b>${n === 0 ? 'Hôm nay' : n === 1 ? 'Ngày mai' : esc(F.dow(d))}</b><span>${n < 2 ? esc(F.dow(d)) + ' ' : ''}${esc(U.fmtDate(d))}</span>${n > 1 ? `<i>còn ${n} ngày</i>` : ''}</div>${es.map(ev =>
+        `<a class="ag-e" href="#/r/Calendar/${encodeURIComponent(ev.id)}" style="--ec:${ev.color}"><time>${F.key(ev.s) < today ? 'từ ' + esc(F.ddmm(ev.s)) : esc(F.time(ev.s))}<small>${ev.noEnd ? '' : ev.multi ? 'tới ' + esc(F.ddmm(ev.e)) : esc(F.time(ev.e))}</small></time>
+          <b>${esc(ev.title)}</b>${n === 0 ? `<span>${esc(F.rel(ev))}</span>` : ''}</a>`).join('')}`; }).join('')}</div>`;
+  };
+
+  // Đường nhỏ trên thẻ màu (tổng tài sản cuối mỗi tháng): trục từ 0, rê / chạm để xem số
+  const drawSpark = (el, c) => {
+    const W = Math.max(200, el.clientWidth), H = 92, l = 8, r = 10, t = 10, b = 20, n = c.values.length;
+    const hi = Math.max(...c.values, 1), lo = Math.min(...c.values, 0), x = i => l + (W - l - r) * i / Math.max(1, n - 1), y = v => t + (H - t - b) * (1 - (v - lo) / (hi - lo));
+    const pts = c.values.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`), step = (W - l - r) / Math.max(1, n - 1);
+    el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(c.title)}"><defs><linearGradient id="spg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".34"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+      <path d="M${pts.join('L')}L${x(n - 1).toFixed(1)},${y(lo)}L${x(0).toFixed(1)},${y(lo)}Z" fill="url(#spg)"/><path d="M${pts.join('L')}" class="sp-l"/>
+      <text x="${l}" y="${H - 4}" class="sp-t">${esc(c.labels[0])}</text><text x="${W - r}" y="${H - 4}" class="sp-t" text-anchor="end">${esc(c.labels[n - 1])}</text>
+      <circle cx="${x(n - 1).toFixed(1)}" cy="${y(c.values[n - 1]).toFixed(1)}" r="4.5" class="sp-d"/>
+      ${c.values.map((v, i) => `<rect x="${(x(i) - step / 2).toFixed(1)}" y="0" width="${step.toFixed(1)}" height="${H}" fill="transparent" data-i="${i}"/>`).join('')}</svg><div class="ttip" hidden><div class="tt-h"></div><b></b></div>`;
+    const tip = el.querySelector('.ttip'), dot = el.querySelector('.sp-d');
+    const show = i => { tip.querySelector('.tt-h').textContent = c.titles[i]; tip.querySelector('b').textContent = U.money(c.values[i]); tip.hidden = false;
+      tip.style.left = Math.min(Math.max(0, x(i) - tip.offsetWidth / 2), W - tip.offsetWidth) + 'px'; tip.style.top = '-6px'; dot.setAttribute('cx', x(i)); dot.setAttribute('cy', y(c.values[i])); };
+    el.querySelectorAll('[data-i]').forEach(h => { h.onpointerenter = h.onclick = () => show(+h.dataset.i); });
+    el.onpointerleave = () => { tip.hidden = true; dot.setAttribute('cx', x(n - 1)); dot.setAttribute('cy', y(c.values[n - 1])); };
   };
 
   // Biểu đồ cột theo tháng: vẽ bằng SVG theo đúng bề rộng thật (chữ không bị co), có tooltip + xem bảng
@@ -75,7 +138,7 @@
 
   function drawColumns(el, cfg) {
     const { labels, series, stacked, fmt = compact, full = U.int } = cfg;
-    const W = Math.max(280, el.clientWidth), H = 190, pl = 46, pr = 6, pt = 22, pb = 24;
+    const W = Math.max(280, el.clientWidth), H = cfg.h || 190, pl = 46, pr = 6, pt = 22, pb = 24;
     const n = labels.length;
     const totals = labels.map((_, i) => stacked ? series.reduce((s, se) => s + se.values[i], 0) : Math.max(...series.map(se => se.values[i])));
     const max = niceMax(Math.max(...totals, 0));
@@ -86,7 +149,7 @@
     const yv = v => pt + (H - pt - pb) * (1 - v / max);
     const top = (x, y, w, h, r) => { r = Math.min(r, h, w / 2); return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`; };
     let s = '';
-    [0, max / 2, max].forEach(tv => {
+    (max === 1 ? [0, 1] : [0, max / 2, max]).forEach(tv => {   // đếm tới 1 thì không có vạch giữa (0,5 làm tròn thành 1)
       const y = yv(tv).toFixed(1);
       s += `<line x1="${pl}" x2="${W - pr}" y1="${y}" y2="${y}" class="${tv === 0 ? 'cx-base' : 'cx-grid'}"/>`;
       s += `<text x="${pl - 6}" y="${y}" class="cx-tick" text-anchor="end" dominant-baseline="middle">${esc(fmt(tv))}</text>`;
@@ -166,8 +229,23 @@
     <tbody>${cfg.labels.map((lb, i) => `<tr><td>${esc(cfg.th0 || !cfg.titles ? lb : cfg.titles[i])}</td>${cols.map(se => `<td>${esc(f(se.values[i]))}</td>`).join('')}</tr>`).join('')}
     ${cfg.cat && cfg.labels.length > 1 ? `<tr class="dt-sum"><td>Tổng</td>${cols.map(se => `<td>${esc(f(se.values.reduce((a, b) => a + b, 0)))}</td>`).join('')}</tr>` : ''}</tbody></table>`; };
 
+  // Vẽ mọi biểu đồ; thẻ bên cạnh cao hơn thì kéo biểu đồ cao theo cho kín thẻ (không để khoảng trắng dưới)
+  let spark = null;
+  const drawAll = root => {
+    const els = [...root.querySelectorAll('.chart[data-ch]')], cf = el => charts[+el.dataset.ch];
+    els.forEach(el => { cf(el).h = 190; drawColumns(el, cf(el)); });
+    const free = els.map(el => { const c = el.closest('.dcard'); return c.querySelector('.dtable') ? 0 : c.getBoundingClientRect().bottom - parseFloat(getComputedStyle(c).paddingBottom) - el.getBoundingClientRect().bottom; });
+    els.forEach((el, i) => { if (free[i] > 10) { cf(el).h = Math.min(340, 190 + Math.floor(free[i]) - 2); drawColumns(el, cf(el)); } });
+    const sp = root.querySelector('.dh2-sp'); if (sp && spark) drawSpark(sp, spark);
+  };
+
   function mount(root) {
-    root.querySelectorAll('.chart[data-ch]').forEach(el => drawColumns(el, charts[+el.dataset.ch]));
+    drawAll(root);
+    root.querySelectorAll('[data-jump]').forEach(b => b.onclick = () => {
+      const s = root.querySelector(`[data-sec="${b.dataset.jump}"]`); if (!s) return;
+      s.scrollIntoView({ behavior: document.body.classList.contains('fx-off') ? 'auto' : 'smooth', block: 'start' });
+      s.classList.remove('dflash'); void s.offsetWidth; s.classList.add('dflash');
+    });
     root.querySelectorAll('.dtbl').forEach(b => b.onclick = () => {
       const cardEl = b.closest('.dcard'), ch = cardEl.querySelector('.chart[data-ch]');
       let tb = cardEl.querySelector('.dtable');
@@ -176,7 +254,7 @@
     });
   }
   let rz;
-  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { const r = document.querySelector('.dash'); if (r) r.querySelectorAll('.chart[data-ch]').forEach(el => drawColumns(el, charts[+el.dataset.ch])); }, 150); });
+  window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { const r = document.querySelector('.dash'); if (r) drawAll(r); }, 150); });
 
   // ---------------- Khung chung ----------------
   D.render = async it => {
@@ -185,7 +263,7 @@
     const draw = { DASH_TAICHINH: taiChinh, DASH_CONGVIEC: congViec, DASH_CANHBAO: canhBao }[it.key];
     const st = (D.state[it.key] = D.state[it.key] || {});
     const paint = async () => {
-      charts.length = 0;
+      charts.length = 0; spark = null;
       App.main.innerHTML = `<div class="dash">${await draw(st)}</div>`;
       mount(App.main);
       App.main.querySelectorAll('.dfilter').forEach(f => f.querySelectorAll('[data-v]').forEach(b => b.onclick = () => {
@@ -212,13 +290,27 @@
     const minhNo = ng.reduce((s, r) => s + U.num(DB.val('NGUOI_VAY_MUON', r, 'MinhNoHo')), 0);
     const total = acc.reduce((s, r) => s + bal(r), 0);
 
-    let h = `<section class="dhero2"><div class="dh2-l">Tổng tài sản</div><div class="dh2-v">${esc(U.money(total))}</div>
-      <div class="dh2-s">Tổng số dư thực tế của ${acc.length} tài khoản</div></section>`;
+    // Tổng tài sản cuối mỗi tháng (12 tháng) = số dư hiện nay trừ các khoản phát sinh sau tháng đó (thu, chi, vay mượn của các tài khoản)
+    const ids = new Set(acc.map(r => String(r.ID))), SIGN = { 'Thu': 1, 'Chi': -1, 'Cho vay': -1, 'Họ trả mình': 1, 'Đi mượn': 1, 'Mình trả họ': -1 };
+    const flow = [...tc.map(x => [x, x.Loai]), ...DB.rows('GIAODICH_VAY_MUON').map(x => [x, x.LoaiGiaoDich])].filter(([x]) => ids.has(String(x.TaiKhoanID)))
+      .map(([x, k]) => ({ m: U.month(x.NgayGD), v: U.num(x.SoTien) * (SIGN[k] || 0) }));
+    const y12 = monthsBack(12), endOf = m => total - flow.filter(f => f.m > m).reduce((s, f) => s + f.v, 0), hist = y12.map((m, i) => i === 11 ? total : endOf(m));
+    const inMonth = total - hist[10];
+    // Đường tài sản chỉ vẽ từ tháng có giao dịch đầu tiên (trước đó chưa ghi chép gì, vẽ ra là đoạn thẳng không có thật)
+    const m1 = flow.map(f => f.m).filter(Boolean).sort()[0], from = m1 ? Math.max(0, y12.findIndex(m => m >= m1)) : 11;
+    if (from <= 9) spark = { title: 'Tổng tài sản cuối mỗi tháng', labels: y12.slice(from).map(mLabel), values: hist.slice(from), titles: y12.map((m, i) => i === 11 ? 'Hiện nay' : 'Cuối tháng ' + m.slice(5) + '/' + m.slice(0, 4)).slice(from) };
+    let h = `<section class="dhero2"><div class="dh2-m"><div class="dh2-l">Tổng tài sản</div><div class="dh2-v">${esc(U.money(total))}</div>
+      <div class="dh2-s">Số dư thực tế của ${acc.length} tài khoản${inMonth ? ` <span class="dh2-p">${inMonth > 0 ? '▲ +' : '▼ −'}${esc(compact(Math.abs(inMonth)))} ₫ trong tháng này</span>` : ''}</div></div>
+      ${spark ? '<div class="dh2-sp"></div>' : ''}</section>`;
     h += filterRow('p', PERIODS, st.p);
+    // Dòng phụ: so với kỳ trước; kỳ trước không có số liệu thì ghi trung bình mỗi tháng
+    const avgM = v => ms.length > 1 && v ? { t: 'TB ' + compact(v / ms.length) + ' ₫/tháng', cls: '' } : null;
+    const keep = thu > 0 ? 'giữ lại ' + pct((thu - chi) / thu * 100) + ' số thu' : '', dl = delta(thu - chi, pthu - pchi, true);
     h += `<div class="kpi-row k4">${[
-      { ic: 'inbox', l: 'Thu', v: compact(thu), u: ' ₫', delta: delta(thu, pthu, true), href: '#/i/GIAODICH_THUCHI' },
-      { ic: 'send', l: 'Chi', v: compact(chi), u: ' ₫', delta: delta(chi, pchi, false), href: '#/i/GIAODICH_THUCHI' },
-      { ic: 'wallet', l: 'Còn lại (thu − chi)', v: compact(thu - chi), u: ' ₫', cls: thu - chi < 0 ? 'warn' : '', delta: delta(thu - chi, pthu - pchi, true) },
+      { ic: 'inbox', c: 'var(--s1)', l: 'Thu', v: compact(thu), u: ' ₫', delta: delta(thu, pthu, true) || avgM(thu), href: '#/i/GIAODICH_THUCHI' },
+      { ic: 'send', c: 'var(--s2)', l: 'Chi', v: compact(chi), u: ' ₫', delta: delta(chi, pchi, false) || avgM(chi), href: '#/i/GIAODICH_THUCHI' },
+      { ic: 'wallet', l: 'Còn lại (thu − chi)', v: compact(thu - chi), u: ' ₫', cls: thu - chi < 0 ? 'warn' : '',
+        ring: thu > 0 ? Math.max(0, (thu - chi) / thu * 100) : null, delta: dl || (keep ? { t: keep, cls: '' } : null) },
       { ic: 'users', l: 'Người khác nợ mình', v: compact(hoNo), u: ' ₫', href: '#/i/NGUOI_VAY_MUON', delta: minhNo ? { t: 'Mình đang nợ ' + compact(minhNo) + ' ₫', cls: '' } : null }
     ].map(tile).join('')}</div>`;
 
@@ -227,17 +319,19 @@
       series: [{ name: 'Thu', cls: 's1', values: ms.map(m => sumIn('Thu', [m])) }, { name: 'Chi', cls: 's2', values: ms.map(m => sumIn('Chi', [m])) }],
       full: U.money
     };
-    h += card('Thu và chi theo tháng', 'chart', 'var(--g0)', columns(cfg), '<button class="dtbl" type="button">Bảng</button>');
+    const L = [];
+    L.push(w => card('Thu và chi theo tháng', 'chart', 'var(--g0)', columns(cfg), '<button class="dtbl" type="button">Bảng</button>', w));
 
     const cat = new Map();
     tc.filter(x => x.Loai === 'Chi' && ms.includes(U.month(x.NgayGD))).forEach(x => cat.set(x.DanhMuc || '(khác)', (cat.get(x.DanhMuc || '(khác)') || 0) + U.num(x.SoTien)));
-    h += card('Chi theo danh mục', 'send', 'var(--g5)',
-      bars([...cat].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value), { cls: 's2', fmt: v => compact(v) + ' ₫', share: true }));
-    h += card('Số dư theo tài khoản', 'bank', 'var(--g3)',
-      bars(acc.map(r => ({ label: DB.title('TAIKHOAN_TAICHINH', r), value: bal(r), href: '#/r/TAIKHOAN_TAICHINH/' + encodeURIComponent(r.ID) })).sort((a, b) => b.value - a.value), { fmt: v => compact(v) + ' ₫' }));
+    // Cùng màu với cột "Chi" ở biểu đồ bên cạnh
+    L.push(w => card('Chi theo danh mục', 'send', 'var(--s2)',
+      bars([...cat].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value), { cls: 's2', fmt: v => compact(v) + ' ₫', share: true, lim: 6 }), chi ? `<span class="cnt">${esc(compact(chi))} ₫</span>` : '', w));
+    L.push(w => card('Số dư theo tài khoản', 'bank', 'var(--g3)',
+      bars(acc.map(r => ({ label: DB.title('TAIKHOAN_TAICHINH', r), value: bal(r), href: '#/r/TAIKHOAN_TAICHINH/' + encodeURIComponent(r.ID) })).sort((a, b) => b.value - a.value), { fmt: v => compact(v) + ' ₫', share: acc.length > 1 && acc.every(r => bal(r) >= 0) }), '', w));
     const owing = ng.filter(r => U.num(DB.val('NGUOI_VAY_MUON', r, 'HoNoMinh')) > 0 || U.num(DB.val('NGUOI_VAY_MUON', r, 'MinhNoHo')) > 0);
-    h += card('Đang có nợ', 'users', 'var(--g4)', owing.length ? Views.renderRows('NGUOI_VAY_MUON', owing, { flat: true, compact: true }) : none('Không ai'));
-    return h;
+    L.push(w => card('Đang có nợ', 'users', 'var(--g4)', owing.length ? Views.renderRows('NGUOI_VAY_MUON', owing, { flat: true, compact: true }) : none('Không ai'), '', w));
+    return h + pairs(L, [[7, 5], [6, 6]]);
   }
 
   // ---------------- DASHBOARD CÔNG VIỆC ----------------
@@ -271,27 +365,26 @@
     // Bảng Transmittal lọc sẵn theo Status (+ gói đang chọn)
     const trHref = s => '#/i/Cong_viec?Status=' + encodeURIComponent(s) + (st.g === '*' ? '' : '&Goi_thau=' + encodeURIComponent(st.g));
     const trDone = tr.filter(r => r.Ngay_hoan_thanh && !SCHEMA.transferred(r));   // mọi thời gian; đã chuyển cho người khác không tính
-    // Hàng 1: transmittal (5 ô) · hàng 2: vật tư + task
+    const left = r => U.daysBetween(U.today(), DB.val('Cong_viec', r, 'Deadline')), soon = pending.filter(r => left(r) >= 0 && left(r) <= 3).length;
+    // Hàng 1: transmittal (5 ô) · hàng 2: vật tư + task (ô đôi chưa xong / đã xong)
     const trTiles = [
-      { ic: 'box', l: 'Transmittal đang xử lý', v: nf(pending.length, 0), href: trHref('Đang xử lý') },
+      { ic: 'box', l: 'Transmittal đang xử lý', v: nf(pending.length, 0), href: trHref('Đang xử lý'), delta: pending.length ? { t: soon ? nf(soon, 0) + ' bản tới hạn trong 3 ngày' : over.length ? 'gồm ' + nf(over.length, 0) + ' bản quá hạn' : 'chưa bản nào sát hạn', cls: soon ? 'bad' : '' } : null },
       { ic: 'trophy', l: 'Transmittal đã thực hiện', v: nf(trDone.length, 0), href: trHref('Hoàn thành'), delta: tr.length ? { t: 'trên tổng ' + nf(tr.length, 0) + ' transmittal', cls: '' } : null },
-      { ic: 'alert', l: 'Quá hạn trả lời', v: nf(over.length, 0), cls: over.length ? 'warn' : 'good' },
-      { ic: 'check', l: 'Tỷ lệ đúng hạn' + (allTime ? ' (12 tháng)' : ''), v: doneK.length ? pct(ontime / doneK.length * 100) : '—', delta: doneK.length ? { t: ontime + '/' + doneK.length + ' transmittal', cls: '' } : null },
-      { ic: 'clock', l: 'Thời gian xử lý trung bình', v: avg == null ? '—' : nf(avg, 1), u: avg == null ? '' : ' ngày' }
+      { ic: 'alert', l: 'Quá hạn trả lời', v: nf(over.length, 0), cls: over.length ? 'warn' : 'good', jump: over.length ? 'wait' : '', delta: { t: over.length ? 'xem bên dưới' : 'không có bản nào', cls: '' } },
+      { ic: 'check', l: allTime ? 'Đúng hạn (12 tháng)' : 'Tỷ lệ đúng hạn', v: doneK.length ? pct(ontime / doneK.length * 100) : '—', ring: doneK.length ? ontime / doneK.length * 100 : null, delta: doneK.length ? { t: ontime + '/' + doneK.length + ' transmittal', cls: '' } : null },
+      { ic: 'clock', l: 'Xử lý trung bình', v: avg == null ? '—' : nf(avg, 1), u: avg == null ? '' : ' ngày', delta: days.length && Math.min(...days) < Math.max(...days) ? { t: 'từ ' + Math.min(...days) + ' đến ' + Math.max(...days) + ' ngày', cls: '' } : null }
     ];
     const tiles = [];
-    if (can('Kiem_tra_hang')) tiles.push(
-      { ic: 'inspect', l: 'Vật tư chưa xong', v: nf(vt.length, 0), href: '#/i/Kiem_tra_hang' },
-      { ic: 'trophy', l: 'Vật tư đã xong', v: nf(vtDone.length, 0), href: '#/i/Kiem_tra_hang', delta: kt.length ? { t: 'trên tổng ' + nf(kt.length, 0) + ' lần kiểm tra', cls: '' } : null });
-    if (st.g === '*' && can('Cong_viec_duoc_giao')) tiles.push(
-      { ic: 'check', l: 'Task đang làm', v: nf(tasks.length, 0), href: '#/i/Cong_viec_duoc_giao' },
-      { ic: 'trophy', l: 'Task đã thực hiện', v: nf(tasksDone.length, 0), href: '#/i/Cong_viec_duoc_giao', delta: tk.length ? { t: 'trên tổng ' + nf(tk.length, 0) + ' task', cls: '' } : null });
+    if (can('Kiem_tra_hang')) tiles.push({ ic: 'inspect', c: 'var(--g4)', l: 'Kiểm tra vật tư', open: vt.length, done: vtDone.length, lo: 'chưa xong', ld: 'đã xong', u: 'lần kiểm tra', href: '#/i/Kiem_tra_hang' });
+    if (st.g === '*' && can('Cong_viec_duoc_giao')) tiles.push({ ic: 'check', c: 'var(--g1)', l: 'Task được giao', open: tasks.length, done: tasksDone.length, lo: 'đang làm', ld: 'đã thực hiện', u: 'task', href: '#/i/Cong_viec_duoc_giao' });
     h += `<div class="kpi-row k5">${trTiles.map(tile).join('')}</div>`;
-    if (tiles.length) h += `<div class="kpi-row k4">${tiles.map(tile).join('')}</div>`;
+    if (tiles.length) h += `<div class="kpi-row kp2 n${tiles.length}">${tiles.map(pair).join('')}</div>`;
 
-    const left = r => U.daysBetween(U.today(), DB.val('Cong_viec', r, 'Deadline'));
+    const P = [], WAIT = 5;   // P: các thẻ, xếp 2 thẻ một hàng (pairs)
     const waiting = pending.slice().sort((a, b) => left(a) - left(b));
-    h += card('Chờ trả lời — gấp nhất trước', 'box', 'var(--g5)', waiting.length ? Views.renderRows('Cong_viec', waiting, { flat: true, sortBy: 'none', compact: true }) : none('Không có transmittal nào đang chờ'));
+    P.push(w => card('Chờ trả lời, gấp nhất trước', 'box', 'var(--g5)', waiting.length
+      ? dueStrip(waiting) + waitRows(waiting, WAIT) + (waiting.length > WAIT ? `<a class="dmore" href="${trHref('Đang xử lý')}">Xem cả ${nf(waiting.length, 0)} transmittal đang xử lý ${Icon('chevron', 'sm')}</a>` : '')
+      : none('Không có transmittal nào đang chờ'), waiting.length ? `<span class="cnt">${waiting.length}</span>` : '', w, { sec: 'wait' }));
 
     const cfg = {
       title: 'Transmittal hoàn thành theo tháng', labels: last12.map(mLabel), titles: last12.map(m => 'Tháng ' + m.slice(5) + '/' + m.slice(0, 4)), stacked: true, fmt: v => nf(v, 0), full: v => nf(v, 0),
@@ -300,7 +393,7 @@
         { name: 'Trễ hạn', cls: 's2', values: last12.map(m => done.filter(r => U.month(r.Ngay_hoan_thanh) === m && stt(r) === 'Trễ hạn').length) }
       ]
     };
-    h += card('Hoàn thành 12 tháng qua', 'chart', 'var(--g3)', done.length ? columns(cfg) : none('Chưa có transmittal hoàn thành'), done.length ? '<button class="dtbl" type="button">Bảng</button>' : '');
+    P.push(w => card('Hoàn thành 12 tháng qua', 'chart', 'var(--g3)', done.length ? columns(cfg) : none('Chưa có transmittal hoàn thành'), done.length ? '<button class="dtbl" type="button">Bảng</button>' : '', w));
 
     // Tài liệu đã xử lý: tài liệu đến của các transmittal đã hoàn thành, theo tháng hoàn thành (cùng bộ lọc gói / thời gian như trên)
     if (can('Document_no_In')) {
@@ -314,8 +407,8 @@
         series: [{ name: 'tài liệu', th: 'Tài liệu', cls: 's1', values: docV }],
         more: [{ name: 'transmittal', th: 'Transmittal', values: last12.map(m => inM(m).length) }]
       };
-      h += card('Tài liệu đã xử lý 12 tháng qua', 'file', 'var(--g2)', docN ? columns(dcfg) : none('Chưa có tài liệu nào được xử lý'),
-        docN ? `<span class="cnt" title="Tổng số tài liệu đã xử lý trong 12 tháng">${nf(docN, 0)}</span><button class="dtbl" type="button">Bảng</button>` : '');
+      P.push(w => card('Tài liệu đã xử lý 12 tháng qua', 'file', 'var(--g2)', docN ? columns(dcfg) : none('Chưa có tài liệu nào được xử lý'),
+        docN ? `<span class="cnt" title="Tổng số tài liệu đã xử lý trong 12 tháng">${nf(docN, 0)}</span><button class="dtbl" type="button">Bảng</button>` : '', w));
     }
 
     // Đã xử lý theo gói: số transmittal đã hoàn thành (như ô "Transmittal đã thực hiện") + số tài liệu đến của chúng
@@ -334,21 +427,25 @@
         series: [{ name: 'Transmittal', cls: 's1', values: byG.map(x => x.vals[0]) }, ...(docOk ? [{ name: 'Tài liệu', cls: 's2', values: byG.map(x => x.vals[1]) }] : [])]
       };
       const rgTxt = Views.rangeText(st.rg);
-      h += card('Đã xử lý theo gói', 'folder', 'var(--g0)', byG.length
+      P.push(w => card('Đã xử lý theo gói', 'folder', 'var(--g0)', byG.length
         ? `<div class="dnote">Transmittal đã hoàn thành (không tính bản đã chuyển)${docOk ? ' và số tài liệu đến của chúng' : ''}${rgTxt ? ' · nhận tài liệu ' + esc(rgTxt) : ''}</div>${columns(gcfg)}`
-        : none('Chưa có transmittal nào hoàn thành'), byG.length ? '<button class="dtbl" type="button">Bảng</button>' : '');
+        : none('Chưa có transmittal nào hoàn thành'), byG.length ? '<button class="dtbl" type="button">Bảng</button>' : '', w));
     }
     const countBy = (rows, f) => { const m = new Map(); rows.forEach(r => { const k = f(r) || '(trống)'; m.set(k, (m.get(k) || 0) + 1); }); return [...m].map(([label, value]) => ({ label, value })); };
     const order = (rows, opts) => rows.sort((a, b) => (opts.indexOf(a.label) + 1 || 99) - (opts.indexOf(b.label) + 1 || 99));
     if (can('Document_no_In')) {
       const din = DB.rows('Document_no_In').filter(r => (st.g === '*' && allTime) || trIds.has(String(r.id_transmittal)));
-      h += card('Tài liệu đến theo mục đích', 'inbox', 'var(--g8)', bars(order(countBy(din, r => r.Purpose), DB.field('Document_no_In', 'Purpose').opts), { share: true }));
+      P.push(w => card('Tài liệu đến theo mục đích', 'inbox', 'var(--g8)', bars(order(countBy(din, r => r.Purpose), DB.field('Document_no_In', 'Purpose').opts), { share: true }), din.length ? `<span class="cnt">${nf(din.length, 0)}</span>` : '', w));
     }
     if (can('Document_no_Out')) {
       const dout = DB.rows('Document_no_Out').filter(r => (st.g === '*' && allTime) || trIds.has(String(r.id_transmittal)));
-      h += card('Tài liệu đi theo status', 'send', 'var(--g1)', bars(order(countBy(dout, r => r.Status), DB.field('Document_no_Out', 'Status').opts), { share: true }));
+      // Màu theo trạng thái, giống nhãn A / B / C trong bảng Transmittal
+      const ST = { A: 'var(--ok)', B: 'var(--info)', C: 'var(--bad)' };
+      const byS = order(countBy(dout, r => r.Status), DB.field('Document_no_Out', 'Status').opts).map(x => ({ ...x, c: ST[code(x.label).tag] || 'var(--g6)' }));
+      P.push(w => card('Tài liệu đi theo status', 'send', 'var(--g1)', bars(byS, { share: true }), dout.length ? `<span class="cnt">${nf(dout.length, 0)}</span>` : '', w));
     }
 
+    h += pairs(P);
     // Kiện hàng đã thống kê / mở / kiểm đếm theo tháng hoàn thành (cùng lọc gói + thời gian như ô Vật tư); thẻ rộng cả hàng
     if (can('Kiem_tra_hang')) {
       const KH = [{ v: 'Thống kê Vật tư', name: 'Thống kê', cls: 's1' }, { v: 'Mở kiện', name: 'Mở kiện', cls: 's2' }, { v: 'Kiểm đếm', name: 'Kiểm đếm', cls: 's3' }];
@@ -373,41 +470,55 @@
     const C = window.APP_CONFIG;
     // Mỗi thẻ: tiêu đề ngắn + ghi chú điều kiện + các phần (mỗi phần là 1 bảng)
     const secs = [];
-    const add = (title, note, ic, color, parts) => secs.push({ title, note, ic, color, parts: parts.filter(p => p.rows.length), n: parts.reduce((s, p) => s + p.rows.length, 0) });
+    // o: thứ tự (việc hằng ngày trước, giấy tờ / mật khẩu sau); html: nội dung thẻ; h: chiều cao ước tính để chia đều 2 cột
+    const add = (o, title, note, ic, color, n, html, h) => secs.push({ o, title, note, ic, color, n, html, h: 70 + (h || n * 62) });
+    const rowsOf = (t, rows) => Views.renderRows(t, rows, { flat: true, sortBy: 'none', compact: true });
 
     const docs = ['BANGCAP', 'Chungchi_congviec', 'Quyet_dinh'].filter(can);
     if (docs.length) {
       const exp = r => SCHEMA.expiryDays(r.NgayHetHan);
-      add('Giấy tờ sắp hết hạn', 'đã hết hạn hoặc còn ≤ ' + C.expiryWarnDays + ' ngày', 'award', 'var(--g2)',
-        docs.map(t => ({ t, rows: DB.rows(t).filter(r => { const n = exp(r); return n != null && n <= C.expiryWarnDays; }).sort((a, b) => exp(a) - exp(b)) })));
+      const ds = docs.flatMap(t => DB.rows(t).map(r => ({ t, r, n: exp(r) }))).filter(x => x.n != null && x.n <= C.expiryWarnDays).sort((a, b) => a.n - b.n);   // trộn 3 bảng, hết hạn lên đầu
+      add(4, 'Giấy tờ sắp hết hạn', 'đã hết hạn hoặc còn ≤ ' + C.expiryWarnDays + ' ngày', 'award', 'var(--g2)', ds.length, () => Views.mixRows(ds));
     }
     if (can('Cong_viec')) {
       const left = r => U.daysBetween(U.today(), DB.val('Cong_viec', r, 'Deadline'));
-      add('Transmittal gấp', 'quá hạn hoặc còn ≤ 3 ngày', 'box', 'var(--g5)', [{ t: 'Cong_viec',
-        rows: DB.rows('Cong_viec').filter(r => SCHEMA.transPending(r) && left(r) <= 3).sort((a, b) => left(a) - left(b)) }]);
+      const rs = DB.rows('Cong_viec').filter(r => SCHEMA.transPending(r) && left(r) <= 3).sort((a, b) => left(a) - left(b));
+      add(1, 'Transmittal gấp', 'quá hạn hoặc còn ≤ 3 ngày', 'box', 'var(--g5)', rs.length, () => waitRows(rs, 99));
     }
     if (can('GIAODICH_VAY_MUON')) {
       const owing = id => { const p = DB.get('NGUOI_VAY_MUON', id); return p ? U.num(DB.val('NGUOI_VAY_MUON', p, 'HoNoMinh')) + U.num(DB.val('NGUOI_VAY_MUON', p, 'MinhNoHo')) : 0; };
-      add('Hẹn trả nợ', 'trong 14 ngày tới hoặc đã quá hẹn', 'ledger', 'var(--g3)', [{ t: 'GIAODICH_VAY_MUON',
-        rows: DB.rows('GIAODICH_VAY_MUON').filter(r => r.NgayHenTra && owing(r.NguoiID) > 0 && U.daysBetween(U.today(), r.NgayHenTra) <= 14)
-          .sort((a, b) => U.daysBetween(b.NgayHenTra, a.NgayHenTra)) }]);
+      const rs = (DB.rows('GIAODICH_VAY_MUON').filter(r => r.NgayHenTra && owing(r.NguoiID) > 0 && U.daysBetween(U.today(), r.NgayHenTra) <= 14)
+          .sort((a, b) => U.daysBetween(b.NgayHenTra, a.NgayHenTra)));
+      add(5, 'Hẹn trả nợ', 'trong 14 ngày tới hoặc đã quá hẹn', 'ledger', 'var(--g3)', rs.length, () => rowsOf('GIAODICH_VAY_MUON', rs));
     }
-    if (can('Cong_viec_duoc_giao')) add('Task đang xử lý', '', 'check', 'var(--g1)', [{ t: 'Cong_viec_duoc_giao', rows: DB.rows('Cong_viec_duoc_giao').filter(r => r.Trang_thai === 'Đang xử lý') }]);
-    if (can('Calendar')) add('Lịch sắp tới', '7 ngày tới', 'calendar', 'var(--g8)', [{ t: 'Calendar',
-      rows: DB.rows('Calendar').filter(r => { const n = U.daysBetween(U.today(), r.NgayBatDau); return n >= 0 && n <= 7; }) }]);
-    if (can('TAIKHOAN_MATKHAU')) add('Mật khẩu nên đổi', 'lâu hơn ' + C.passwordAgeWarnDays + ' ngày chưa đổi', 'key', 'var(--g6)', [{ t: 'TAIKHOAN_MATKHAU',
-      rows: DB.rows('TAIKHOAN_MATKHAU').filter(r => r.TrangThai !== 'Dừng hoạt động' && r.NgayDoiGanNhat && U.daysBetween(r.NgayDoiGanNhat, U.today()) > C.passwordAgeWarnDays) }]);
+    if (can('Cong_viec_duoc_giao')) {
+      const rs = DB.rows('Cong_viec_duoc_giao').filter(r => r.Trang_thai === 'Đang xử lý').sort((a, b) => String(a.Ngay_giao || '').localeCompare(String(b.Ngay_giao || '')));
+      add(3, 'Task đang xử lý', rs.length > 1 ? 'giao lâu nhất trước' : '', 'check', 'var(--g1)', rs.length, () => rowsOf('Cong_viec_duoc_giao', rs));
+    }
+    if (can('Calendar')) {
+      const evs = Cal.upcoming(7);
+      add(2, 'Lịch sắp tới', '7 ngày tới', 'calendar', 'var(--g8)', evs.length, () => agenda(evs), evs.length * 46 + new Set(evs.map(ev => Cal.fmt.key(ev.s))).size * 34);
+    }
+    if (can('TAIKHOAN_MATKHAU')) {
+      const rs = DB.rows('TAIKHOAN_MATKHAU').filter(r => r.TrangThai !== 'Dừng hoạt động' && r.NgayDoiGanNhat && U.daysBetween(r.NgayDoiGanNhat, U.today()) > C.passwordAgeWarnDays);
+      add(6, 'Mật khẩu nên đổi', 'lâu hơn ' + C.passwordAgeWarnDays + ' ngày chưa đổi', 'key', 'var(--g6)', rs.length, () => rowsOf('TAIKHOAN_MATKHAU', rs));
+    }
+    secs.sort((a, b) => a.o - b.o);
 
     if (!secs.length) return '<div class="empty">Bạn chưa có quyền xem mục nào liên quan.</div>';
     const total = secs.reduce((s, x) => s + x.n, 0);
     const full = secs.filter(x => x.n), empty = secs.filter(x => !x.n);
-    let h = `<section class="dhero2 ${total ? 'alert' : 'ok'}"><div class="dh2-l">Cần chú ý</div><div class="dh2-v">${total} mục</div>
-      <div class="dh2-s">${total ? 'Xử lý các mục bên dưới, gấp nhất ở trên cùng' : 'Không có gì cần xử lý. Tốt lắm!'}</div></section>`;
-    h += full.map(x => card(x.title, x.ic, x.color,
-      (x.note ? `<div class="dnote">${esc(x.note)}</div>` : '') + x.parts.map(p => Views.renderRows(p.t, p.rows, { flat: true, sortBy: 'none', compact: true })).join(''),
-      `<span class="cnt">${x.n}</span>`)).join('');
-    if (empty.length) h += `<section class="card dcard"><div class="dc-h"><span class="gic" style="--gc:var(--ok)">${Icon('check')}</span><h3>Không có gì cần lưu ý</h3></div>
-      <ul class="dok">${empty.map(x => `<li>${Icon('check', 'sm')} ${esc(x.title)}</li>`).join('')}</ul></section>`;
+    // Thẻ màu trên cùng: tổng số mục + nút nhảy tới từng phần (tên ngắn cho vừa điện thoại)
+    const SHORT = { 1: 'Transmittal', 2: 'Lịch', 3: 'Task', 4: 'Giấy tờ', 5: 'Trả nợ', 6: 'Mật khẩu' };
+    let h = `<section class="dhero2 ${total ? 'alert' : 'ok'}"><div class="dh2-m"><div class="dh2-l">Cần chú ý</div><div class="dh2-v">${total} mục</div>
+      <div class="dh2-s">${total ? 'Trong mỗi phần, việc gấp nhất ở trên cùng' : 'Không có gì cần xử lý. Tốt lắm!'}</div></div>
+      ${full.length > 1 ? `<div class="dh2-c">${full.map(x => `<button type="button" data-jump="s${x.o}">${Icon(x.ic, 'sm')}<span>${esc(SHORT[x.o])}</span><b>${x.n}</b></button>`).join('')}</div>` : ''}</section>`;
+    // 2 cột: thẻ kế tiếp vào cột đang ngắn hơn → không còn thẻ trống kéo dài; điện thoại 1 cột vẫn đúng thứ tự (css order)
+    const H = [0, 0], cols = [[], []];
+    full.forEach((x, i) => { const k = H[1] < H[0] ? 1 : 0; H[k] += x.h;
+      cols[k].push(card(x.title, x.ic, x.color, (x.note ? `<div class="dnote">${esc(x.note)}</div>` : '') + x.html(), `<span class="cnt">${x.n}</span>`, '', { order: i + 1, sec: 's' + x.o })); });
+    if (full.length) h += cols.map(c => `<div class="dcol">${c.join('')}</div>`).join('');
+    if (empty.length) h += `<section class="card dcard dwide dslim" style="order:99"><span class="gic" style="--gc:var(--ok)">${Icon('check')}</span><b>Không có gì cần lưu ý:</b> <span>${empty.map(x => esc(x.title.toLowerCase())).join(' · ')}</span></section>`;
     return h;
   }
 

@@ -51,12 +51,14 @@
       const items = [
         { href: '#/', ic: 'home', l: 'Trang chủ' },
         can('Cong_viec') && { href: '#/i/Cong_viec', ic: 'box', l: 'Transmittal' },
+        { href: '#find', ic: 'search', l: 'Tìm', find: true },
         can('DASH_CANHBAO') && { href: '#/i/DASH_CANHBAO', ic: 'bell', l: 'Nhắc việc' },
         { href: '#menu', ic: 'menu', l: 'Menu', menu: true }
       ].filter(Boolean);
       const bn = document.getElementById('bnav');
-      bn.innerHTML = items.map(i => `<a href="${i.href}" ${i.menu ? 'data-menu' : ''}>${Icon(i.ic)}<span>${i.l}</span></a>`).join('');
+      bn.innerHTML = items.map(i => `<a href="${i.href}" ${i.menu ? 'data-menu' : i.find ? 'data-find' : ''}>${Icon(i.ic)}<span>${i.l}</span></a>`).join('');
       bn.querySelector('[data-menu]').onclick = e => { e.preventDefault(); App.toggleDrawer(); };
+      bn.querySelector('[data-find]').onclick = e => { e.preventDefault(); Search.open(); };   // ô tìm toàn app (js/search.js)
       document.getElementById('menuBtn').innerHTML = Icon('menu');
       document.getElementById('menuBtn').onclick = () => App.toggleDrawer();
       document.getElementById('scrim').onclick = () => App.closeDrawer();
@@ -148,7 +150,7 @@
       nav.hidden = /^#\/(f|admin\/u)\//.test(h);
       nav.querySelectorAll('a').forEach(a => {
         const href = a.getAttribute('href');
-        a.classList.toggle('on', href === '#menu' ? false : href === '#/' ? isHome : h.startsWith(href));
+        a.classList.toggle('on', href === '#menu' || href === '#find' ? false : href === '#/' ? isHome : h.startsWith(href));
       });
       document.querySelectorAll('#drawer a.dr-i').forEach(a => {
         const href = a.getAttribute('href');
@@ -298,6 +300,7 @@
     }
     await DB.wipe();
     try { localStorage.removeItem(ME_KEY); localStorage.removeItem(VAULT_KEY); } catch (e) { /* bỏ qua */ }
+    Search.forget();
     await API.signOut(); location.hash = '#/'; location.reload();
   };
 
@@ -347,6 +350,7 @@
     await DB.load('ALBUM').catch(() => {});   // menu cần danh sách album
     App.buildNav();
     Music.init();
+    Search.init();
     window.addEventListener('hashchange', () => { App.closeDrawer(); route(); Music.sync(); });
     await route();
     if (window.Outbox) Outbox.resume();   // còn thay đổi lưu nền chưa gửi xong (tắt app giữa chừng) → gửi tiếp

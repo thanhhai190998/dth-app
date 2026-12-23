@@ -55,6 +55,9 @@
     return { r, id: String(DB.keyOf(T, r)), title: String(r.TenSuKien || '(Không tên)'), s, e, last, noEnd, multi: dkey(s) !== dkey(last), color: colorOf(r.TenSuKien) };
   };
   const allEvents = q => DB.rows(T).map(evOf).filter(ev => ev && (!q || U.match(ev.title, q))).sort((a, b) => a.s - b.s || a.title.localeCompare(b.title, 'vi'));
+  // Sự kiện chưa kết thúc, bắt đầu trong vòng `days` ngày tới (kể cả đang diễn ra), sớm nhất trước
+  Cal.upcoming = days => { const now = Date.now(), end = addD(sod(new Date()), days + 1); return allEvents().filter(ev => ev.e.getTime() > now && ev.s < end); };
+  Cal.fmt = { rel: ev => relText(ev), time: d => hm(d), dow: d => dowOf(d), key: d => dkey(d), ddmm: d => ddmm(d) };
   const order = (a, b) => (b.multi - a.multi) || (a.s - b.s) || a.title.localeCompare(b.title, 'vi');
   const onDay = (evs, d) => { const a = sod(d), b = addD(a, 1); return evs.filter(ev => ev.s < b && ev.last >= a).sort(order); };
 
@@ -521,7 +524,16 @@
     while (box.children.length > 3) box.lastElementChild.remove();
     const v = el.querySelector('[data-v]');
     if (v) v.onclick = () => { el.remove(); location.hash = '#/i/' + T + '?e=' + enc(ev.id); };
-    el.querySelector('[data-x]').onclick = () => { el.classList.remove('show'); setTimeout(() => el.remove(), 250); };
+    el.querySelector('[data-x]').onclick = () => { clearTimeout(tm); el.classList.remove('show'); setTimeout(() => el.remove(), 250); };
+    // Sau 12 giây thu lại thành viên nhỏ (chuông + tên) cho đỡ che nội dung; rê chuột / chạm vào → mở lại. Vẫn nằm đó tới khi bấm đóng.
+    let tm = null;
+    const mini = s => { clearTimeout(tm); tm = setTimeout(() => { if (el.isConnected && !el.matches(':hover, :focus-within')) el.classList.add('mini'); }, s * 1000); };
+    const full = () => { clearTimeout(tm); el.classList.remove('mini'); };
+    el.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') full(); });
+    el.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') mini(4); });
+    el.addEventListener('focusin', full); el.addEventListener('focusout', () => mini(4));
+    el.addEventListener('click', e => { if (el.classList.contains('mini')) { e.stopPropagation(); e.preventDefault(); full(); mini(8); } }, true);
+    mini(12);
     requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('show')));
   };
 

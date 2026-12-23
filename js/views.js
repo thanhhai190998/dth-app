@@ -161,10 +161,10 @@
     ].filter(k => k.ts.some(t => can(t) > 0));
     // Thao tác nhanh: chỉ hiện việc người dùng được thêm
     const acts = [
-      { t: 'Cong_viec', ic: 'box', c: 'var(--pri)', l: 'Thêm transmittal', d: 'Transmittal nhà thầu gửi, tự tính hạn trả lời' },
-      { t: 'Cong_viec_duoc_giao', ic: 'check', c: 'var(--g1)', l: 'Thêm task', d: 'Việc được giao thêm' },
-      { t: 'GIAODICH_THUCHI', ic: 'swap', c: 'var(--g3)', l: 'Ghi thu / chi', d: 'Thu nhập, chi tiêu' },
-      { t: 'Kiem_tra_hang', ic: 'inspect', c: 'var(--g4)', l: 'Kiểm tra vật tư', d: 'Kiểm đếm, mở kiện, ảnh hiện trường' }
+      { t: 'Cong_viec', ic: 'box', c: 'var(--pri)', l: 'Thêm transmittal', d: 'Tự tính hạn trả lời' },
+      { t: 'Cong_viec_duoc_giao', ic: 'check', c: 'var(--g1)', l: 'Thêm task', d: 'Việc được giao' },
+      { t: 'GIAODICH_THUCHI', ic: 'swap', c: 'var(--g3)', l: 'Ghi thu / chi', d: 'Sổ thu, chi' },
+      { t: 'Kiem_tra_hang', ic: 'inspect', c: 'var(--g4)', l: 'Kiểm tra vật tư', d: 'Kiểm đếm, mở kiện' }
     ].filter(a => can(a.t) === 2);
     // Nhắc việc: giấy tờ sắp hết hạn, lịch 7 ngày tới, hẹn trả nợ 14 ngày tới, task đang làm (như trang Cảnh báo & nhắc việc)
     const DOCS = ['BANGCAP', 'Chungchi_congviec', 'Quyet_dinh'].filter(t => can(t) > 0);
@@ -246,8 +246,8 @@
       const due = (n, soon) => n < 0 ? { text: 'Quá ' + (-n) + ' ngày', cls: 'bad' } : { text: n === 0 ? 'Hôm nay' : 'Còn ' + n + ' ngày', cls: n <= soon ? 'warn' : 'info' };
       DOCS.forEach(t => DB.rows(t).forEach(r => { const n = SCHEMA.expiryDays(r.NgayHetHan);
         if (n != null && n <= C.expiryWarnDays) R.push({ t, r, l: 'Giấy tờ', k: 'doc', d: r.NgayHetHan, dl: 'hết hạn', n, b: n < 0 ? { text: 'Hết hạn', cls: 'bad' } : due(n, 30) }); }));
-      if (can('Calendar') > 0) DB.rows('Calendar').forEach(r => { const n = left(r.NgayBatDau);
-        if (n >= 0 && n <= 7) R.push({ t: 'Calendar', r, l: 'Lịch', k: 'cal', d: r.NgayBatDau, dl: 'bắt đầu', n, b: due(n, 1) }); });
+      if (can('Calendar') > 0) Cal.upcoming(7).forEach(ev => { const r = ev.r, n = Math.max(0, left(r.NgayBatDau));   // đã kết thúc thì thôi nhắc
+        R.push({ t: 'Calendar', r, l: 'Lịch', k: 'cal', d: r.NgayBatDau, dl: 'bắt đầu', n, b: due(n, 1) }); });
       if (can('GIAODICH_VAY_MUON') > 0) {
         const owing = id => { const p = DB.get('NGUOI_VAY_MUON', id); return p ? U.num(DB.val('NGUOI_VAY_MUON', p, 'HoNoMinh')) + U.num(DB.val('NGUOI_VAY_MUON', p, 'MinhNoHo')) : 0; };
         DB.rows('GIAODICH_VAY_MUON').forEach(r => { const n = r.NgayHenTra ? left(r.NgayHenTra) : null;
@@ -619,6 +619,11 @@
   const TONES = ['var(--g0)', 'var(--g3)', 'var(--g4)', 'var(--g1)', 'var(--g5)', 'var(--g2)', 'var(--g7)'];
   const toneOf = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return TONES[h % TONES.length]; };
 
+  V.metaOf = metaOf; V.toneOf = toneOf; V.initials = initials;   // dùng ở js/grid.js, js/search.js
+
+  // Danh sách trộn nhiều bảng, giữ đúng thứ tự đưa vào: [{ t, r }] (js/dash.js)
+  V.mixRows = list => `<div class="rows">${list.map(x => rowHtml(x.t, x.r, Object.assign({}, metaOf(x.t), { compact: true }))).join('')}</div>`;
+
   // Ô đầu dòng: ảnh → giá trị ngắn (vd mã gói) → chữ cái đầu → biểu tượng mục
   function leadHtml(t, r, meta, cls = '', noImg = false) {
     const def = TT()[t], L = def.list || {};
@@ -682,6 +687,19 @@
   };
 
   // ---------------- CHI TIẾT ----------------
+  // Thanh thời hạn (schema detail.progress): đã dùng bao nhiêu ngày / tổng số ngày được trả lời
+  const progressHtml = (t, r, D) => {
+    const p = D.progress && D.progress(r); if (!p) return '';
+    const from = U.isoOf(DB.val(t, r, p.from)), to = U.isoOf(DB.val(t, r, p.to)), done = U.isoOf(DB.val(t, r, p.done)); if (!from || !to) return '';
+    const total = U.daysBetween(from, to), used = U.daysBetween(from, done || U.today()); if (!(total > 0) || used < 0) return '';
+    const left = total - used, over = left < 0;
+    const cls = over ? (done ? 'warn' : 'bad') : done ? 'ok' : left <= 3 ? 'warn' : 'info';
+    const txt = done ? `Xử lý xong sau ${used} ngày` : `Đã qua ${used} / ${total} ngày`;
+    const end = done ? (over ? `trễ ${-left} ngày` : left ? `sớm ${left} ngày` : 'đúng ngày hạn') : over ? `quá hạn ${-left} ngày` : left ? `còn ${left} ngày` : 'hạn hôm nay';
+    return `<div class="dprog ${cls}"><div class="dp-t"><span>${txt}</span><b>${end}</b></div>
+      <div class="dp-b" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${Math.min(used, total)}" aria-label="${txt}, ${end}"><i style="width:${Math.max(3, Math.min(100, used / total * 100)).toFixed(1)}%"></i></div></div>`;
+  };
+
   V.detail = async (t, key) => {
     const def = TT()[t];
     if (!def) return App.notFound();
@@ -705,12 +723,13 @@
       </div>
       ${imgs.length ? `<div class="dimgs">${imgs.map(f => `<figure>${V.imgTag(t, r, f.n, 'big')}<figcaption>${esc(f.l)}</figcaption></figure>`).join('')}</div>` : ''}
       ${stats.length ? `<div class="dstats">${stats.map(f => `<div class="dstat"><span class="sl">${esc(f.l)}</span><span class="sv">${DB.show(t, r, f.n, true)}</span></div>`).join('')}</div>` : ''}
+      ${progressHtml(t, r, D)}
     </div>`;
 
     // Các thông tin còn lại: nhãn bên trái, giá trị bên phải (giá trị dài thì xuống dòng)
     const rowsHtml = def.fields.filter(f => f.t !== 'image' && !skip.has(f.n)).map(f => {
       const raw = r[f.n];
-      let v, stack = false;
+      let v, stack = false, wide = false;
       if (f.enc) {
         if (!raw) return '';
         v = `<span class="secret" data-enc="${esc(f.n)}">••••••••</span>
@@ -726,8 +745,9 @@
         if (f.t === 'phone') v += ` <a class="ibtn3" href="tel:${esc(String(raw).replace(/\s/g, ''))}" title="Gọi">${Icon('phone')}</a>`;
         if (f.t === 'email') v += ` <a class="ibtn3" href="mailto:${esc(raw)}" title="Gửi email">${Icon('mail')}</a>`;
         stack = f.t === 'longtext' || String(DB.val(t, r, f.n)).length > 38;
+        wide = f.t === 'longtext' || String(DB.val(t, r, f.n)).length > 90;   // máy tính: chiếm cả hàng trong lưới
       }
-      return `<div class="frow ${stack ? 'stack' : ''}"><span class="fk">${esc(f.l)}</span><span class="fv">${v}</span></div>`;
+      return `<div class="frow ${stack ? 'stack' : ''}${wide ? ' wide' : ''}"><span class="fk">${esc(f.l)}</span><span class="fv">${v}</span></div>`;
     }).join('');
     if (rowsHtml) html += `<div class="card dfields">${rowsHtml}</div>`;
 
@@ -1085,6 +1105,21 @@
     }
   }
 
+  // Form trên máy tính: 2 cột (css .form.c2). Ô dài (mô tả, nhiều nút chọn, ảnh / file) chiếm cả hàng; ô lẻ cuối một nhóm cũng kéo hết hàng
+  const twoCols = form => form.querySelectorAll('.card.form:not(.ilist)').forEach(card => {
+    const fs = [...card.children].filter(el => el.classList.contains('fld'));
+    if (fs.length < 4) return;
+    const half = (card.clientWidth - 62) / 2;
+    card.classList.add('c2');
+    let run = [];
+    const flush = () => { if (run.length % 2) run[run.length - 1].classList.add('wide'); run = []; };
+    fs.forEach(el => {
+      const bs = [...el.querySelectorAll('.segb')], long = bs.reduce((n, b) => n + b.offsetWidth + 6, 0) > half;   // hàng nút dài hơn nửa thẻ
+      if (el.querySelector('textarea, .upbox') || long) { flush(); el.classList.add('wide'); } else run.push(el);
+    });
+    flush();
+  });
+
   V.form = async (t, key, params) => {
     const def = TT()[t];
     if (!def) return App.notFound();
@@ -1122,6 +1157,7 @@
         ${att.map(f => fieldInput(t, f, r, isNew, def)).join('')}</div>` : ''}
       <div class="fbar"><button type="button" class="btn ghost" data-cancel>Huỷ</button><button class="btn" type="submit">${Icon('check')} Lưu</button></div></form>`;
     const form = App.main.querySelector('form');
+    twoCols(form);
     V.hydrate(form);
     V.combo(form);
     V.pickers(form);

@@ -321,7 +321,8 @@
       { n: 'Tinh_trang_xl', l: 'Tình trạng', t: 'text', v: r => transferred(r) ? 'Đã chuyển' : r.Ngay_hoan_thanh ? 'Đã xử lý' : 'Đang xử lý' }
     ],
     list: { group: 'Tinh_trang_xl', groupOrder: ['Đang xử lý', 'Đã xử lý', 'Đã chuyển'], filter: 'Goi_thau', lead: 'Goi_thau', sort: 'Date_Incoming', desc: true, cols: ['Date_Incoming', 'Deadline'], range: true },
-    detail: { stats: ['Date_Incoming', 'Deadline', 'Ngay_hoan_thanh'], hide: ['TrangThai', 'Tinh_trang_xl'] },
+    detail: { stats: ['Date_Incoming', 'Deadline', 'Ngay_hoan_thanh'], hide: ['TrangThai', 'Tinh_trang_xl'],
+      progress: r => transferred(r) ? null : { from: 'Date_Incoming', to: 'Deadline', done: 'Ngay_hoan_thanh' } },   // thanh thời hạn ở đầu trang chi tiết
     // Đang xử lý: đếm ngược số ngày đến hạn; đã xử lý: đúng hạn / trễ hạn; đã chuyển: không tính hạn
     badge: (r, db) => {
       if (transferred(r)) return { text: 'Đã chuyển', cls: 'muted' };
@@ -457,7 +458,7 @@
     ],
     list: { tcols: ['Ten_cong_viec', 'Ngay_giao', 'Nguoi_giao', 'Trang_thai', 'Ngay_hoan_thanh', 'Ghi_chu'], group: 'Trang_thai', sort: 'Ngay_giao', desc: true, cols: ['Ngay_giao', 'Nguoi_giao'], range: true },
     detail: { stats: ['Ngay_giao', 'Ngay_hoan_thanh'] },
-    badge: r => r.Trang_thai === 'Đang xử lý' ? { text: 'Đang xử lý', cls: 'bad' } : { text: r.Trang_thai, cls: 'ok' }
+    badge: r => r.Trang_thai === 'Đang xử lý' ? { text: 'Đang xử lý', cls: 'info' } : { text: r.Trang_thai, cls: 'ok' }
   };
 
   T.Kiem_tra_hang = {

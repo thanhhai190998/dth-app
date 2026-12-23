@@ -56,7 +56,7 @@
 
   // ---- Thẻ nằm dưới màn hình: hiện dần (trượt lên) khi cuộn tới ----
   let io = null;
-  const REV = '.dash > .card, .hcol > *, .settings > *, #view > .card';
+  const REV = '.dash > .card, .dcol > .card, .hcol > *, .settings > *, #view > .card';
   const reveal = v => {
     if (io) { io.disconnect(); io = null; }
     if (!('IntersectionObserver' in window)) return;

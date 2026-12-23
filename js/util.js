@@ -32,7 +32,8 @@
   };
   U.toLocalInput = v => { const d = U.parseDate(v); return d ? U.iso(d) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) : ''; };
   U.addDays = (v, n) => { const d = U.parseDate(v); if (!d) return null; const r = new Date(d); r.setDate(r.getDate() + n); return r; };
-  U.daysBetween = (a, b) => Math.round((U.parseDate(b) - U.parseDate(a)) / 86400000);
+  // Số ngày lịch giữa 2 mốc (bỏ phần giờ: 15:00 hôm qua là "hôm qua", 15:00 ngày mai là "ngày mai")
+  U.daysBetween = (a, b) => { const d0 = v => { const d = U.parseDate(v); return d && Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); }; return Math.round((d0(b) - d0(a)) / 86400000); };
   U.month = v => { const d = U.parseDate(v); return d ? d.getFullYear() + '-' + pad(d.getMonth() + 1) : ''; };
 
   U.num = v => { if (v === '' || v == null) return 0; const n = typeof v === 'number' ? v : Number(String(v).replace(/[^\d.-]/g, '')); return isNaN(n) ? 0 : n; };

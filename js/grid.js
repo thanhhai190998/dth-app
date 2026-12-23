@@ -47,7 +47,7 @@
   const WIDTH = { date: 106, datetime: 140, expiry: 106, number: 92, price: 120, ref: 130, enum: 132, longtext: 240, url: 170, email: 190, phone: 120, file: 70, image: 70, badge: 120 };
   // Độ rộng: người dùng đã kéo → theo đó; không thì theo kiểu cột / field.w, nới ra cho đủ chữ tiêu đề (tối đa 260 px)
   G.width = (t, c, view) => (ls.get('pwa-colw|' + vk(t, view), {})[c.n])
-    || Math.max(c.f.w || WIDTH[c.f.t] || (c.n === 'STT' ? 70 : 150), Math.min(260, Math.round(String(c.l).length * 6.8) + 42));
+    || Math.max((c.f.ref === 'Danh_Ba' ? 30 : 0) + (c.f.w || WIDTH[c.f.t] || (c.n === 'STT' ? 70 : 150)), Math.min(260, Math.round(String(c.l).length * 6.8) + 42));
   const colOf = (t, n) => G.allCols(t).find(c => c.n === n);
   const vk = (t, view) => (view && view.key) || t;   // khoá lưu bộ cột / độ rộng: theo kiểu xem hoặc theo bảng
   G.colsOf = (t, view) => G.visible(t, view).map(n => colOf(t, n)).filter(Boolean);   // cột đang hiện (đối tượng cột)
@@ -71,9 +71,29 @@
     return k;
   };
   G.text = (t, r, n) => G.keys(t, r, n).filter(k => k !== EMPTY).map(k => G.label(t, n, k)).join(', ');
+  // Giá trị trạng thái → màu nhãn (nhìn màu biết ngay, không phải đọc chữ)
+  const PILL = { 'Đang xử lý': 'info', 'Hoàn thành': 'ok', 'Đã xử lý': 'ok', 'Đã chuyển': 'muted', 'Đang hoạt động': 'ok', 'Dừng hoạt động': 'muted',
+    'Thu': 'ok', 'Chi': 'bad', 'Họ đang nợ mình': 'bad', 'Mình đang nợ họ': 'warn', 'Đã tất toán': 'ok' };
+  const OUT = { A: 'ok', B: 'info', C: 'bad', D: 'muted', E: 'muted' };   // trạng thái trả lời (Out), như nhãn ở trang tài liệu đi
   G.cell = (t, r, n) => {
     if (n === '_badge') return Views.badgeHtml(DB.badge(t, r));
-    const f = DB.field(t, n);
+    const f = DB.field(t, n), L = TT()[t].list || {};
+    // Gói thầu: thẻ màu riêng từng gói; người: ô tròn chữ cái đầu; trạng thái: nhãn màu; danh mục: chấm màu
+    if (f && f.t === 'ref' && r && (f.ref === 'Danh_sach_goi_thau' || f.ref === 'Danh_Ba')) {
+      const s = G.text(t, r, n); if (!s) return '';
+      if (f.ref === 'Danh_Ba') return `<span class="gper"><i style="--tc:${Views.toneOf(s)}">${esc(Views.initials(s))}</i><span>${esc(s)}</span></span>`;
+      const c = `style="--tc:${Views.toneOf(s.slice(0, 5))}"`;
+      return s.length <= 8 ? `<span class="gtag" ${c}>${esc(s)}</span>` : `<span class="gdot" ${c}></span>${esc(s)}`;
+    }
+    if (n === 'Out_Status' || (t === 'Document_no_Out' && n === 'Status')) return G.text(t, r, n).split(', ').filter(Boolean).map(s => `<span class="badge ${OUT[s.charAt(0)] || 'muted'}">${esc(s)}</span>`).join(' ');
+    if (f && /^(enum|text)$/.test(f.t) && !f.enc) {
+      const s = G.text(t, r, n);
+      if (PILL[s]) return `<span class="badge ${PILL[s]}">${esc(s)}</span>`;
+      if (f.t === 'enum' && s && n === L.group || (f.t === 'enum' && f.other && s && n === 'DanhMuc')) return `<span class="gdot" style="--tc:${Views.toneOf(s)}"></span>${esc(s)}`;
+    }
+    if (f && L.sumSplit && n === L.sum && L.sumSplit.length === 3) {   // thu / chi: dấu + − và màu theo loại
+      const k = r[L.sumSplit[0]]; if (k === L.sumSplit[1] || k === L.sumSplit[2]) return `<b class="gamt ${k === L.sumSplit[1] ? 'ok' : 'bad'}">${k === L.sumSplit[1] ? '+' : '−'} ${DB.show(t, r, n, true)}</b>`;
+    }
     if (f && /^(file|image)$/.test(f.t)) return r[n] ? `<span class="gfile">${Icon('file', 'sm')}</span>` : '';
     if (f && f.plain) return esc(DB.val(t, r, n) ?? '');
     if (f && (f.t === 'url' || f.t === 'email')) return DB.show(t, r, n);   // link / email bấm được (bấm vào link không mở trang chi tiết)
@@ -136,11 +156,14 @@
       ${rows.length ? '' : `<div class="gempty">${o.empty || 'Không có dòng nào khớp'}</div>`}`;
     const tb = wrap.querySelector('tbody'), kf = DB.keyField(t);
     let f0 = -1, f1 = -1, rh = RH;
+    // Cột mang tên bản ghi → chữ đậm; vạch màu đầu dòng + ngày hạn tô màu khi quá hạn / sắp tới hạn
+    const smp = rows.slice(0, 6), nameCol = smp.length ? (cols.find(c => c.n !== '_badge' && smp.every(r => G.text(t, r, c.n) === String(DB.title(t, r) || '').trim())) || {}).n : null;
+    const cls = (r, c, b) => [isNum(c.f) && 'num', c.n === nameCol && 'gname', c.n === 'Deadline' && b && /^(bad|warn)$/.test(b.cls) && !/^Trễ/.test(b.text) && 'd' + b.cls].filter(Boolean).join(' ');
     const rowHtml = (r, i) => {
       const b = DB.badge(t, r);
-      return `<tr data-k="${esc(String(r[kf]))}" class="${i % 2 ? 'odd' : ''}${b && b.cls === 'bad' ? ' bad' : ''}">${cols.map(c => {
+      return `<tr data-k="${esc(String(r[kf]))}" class="${i % 2 ? 'odd' : ''}${b && b.cls === 'bad' ? ' bad' : ''}"${b && /^(bad|warn)$/.test(b.cls) && /hạn|^Quá|^Còn/i.test(b.text) ? ` data-tone="${b.cls}"` : ''}>${cols.map(c => {
         const h = G.cell(t, r, c.n);
-        return `<td${c.n === '_badge' ? '' : ` title="${esc(G.text(t, r, c.n))}"`}${isNum(c.f) ? ' class="num"' : ''}>${h}</td>`;
+        return `<td${c.n === '_badge' ? '' : ` title="${esc(G.text(t, r, c.n))}"`}${(x => x ? ` class="${x}"` : '')(cls(r, c, b))}>${h}</td>`;
       }).join('')}</tr>`;
     };
     const paint = force => {
