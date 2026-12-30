@@ -111,12 +111,19 @@
       const changed = [];
       Object.keys(res).forEach(t => {
         const rows = res[t];
-        if (!Array.isArray(rows)) { console.warn(t, rows && rows.error); if (/Không có bảng|Không thấy tab/.test((rows && rows.error) || '')) this.miss[t] = rows.error; if (!this.data[t]) this.data[t] = []; return; }
+        const was = this.miss[t];
+        if (!Array.isArray(rows)) {
+          console.warn(t, rows && rows.error);
+          if (/Không có bảng|Không thấy tab/.test((rows && rows.error) || '')) this.miss[t] = rows.error;
+          if (background && this.miss[t] !== was) changed.push(t);   // lý do thiếu bảng vừa đổi → vẽ lại cảnh báo
+          if (!this.data[t]) this.data[t] = [];
+          return;
+        }
         if (this.data[t] && window.Outbox && Outbox.busy(t)) return;   // còn thay đổi đang lưu nền (outbox.js) → giữ dữ liệu trên máy
         const had = this.data[t];
         delete this.miss[t];
         this.fresh.add(t);
-        if (had && JSON.stringify(had) === JSON.stringify(rows)) return;
+        if (had && JSON.stringify(had) === JSON.stringify(rows)) { if (was && background) changed.push(t); return; }   // máy chủ vừa có bảng (còn trống) → vẽ lại để bỏ cảnh báo
         this.data[t] = rows;
         this.persist(t);
         if (had && background) changed.push(t);

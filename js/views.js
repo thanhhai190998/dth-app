@@ -410,8 +410,16 @@
   // lọc thời gian (list.range). Cột mặc định: list.tcols trong schema.js. Mở kèm bộ lọc: #/i/<mục>?<cột>=<giá trị>
   // Bảng mới trong app nhưng máy chủ chưa có (chưa dán Code.gs mới / chưa chạy setup) → báo rõ, không để nhập rồi mất
   const missOf = (...ts) => ts.filter(t => DB.miss[t]);
-  const missHtml = (...ts) => missOf(...ts).length ? `<div class="card fwarn">${Icon('alert')}<span>Máy chủ chưa có bảng ${missOf(...ts).map(t => `<b>${esc(t)}</b>`).join(', ')} nên chưa lưu được.
-    Quản trị viên cần dán <b>Code.gs</b> mới, chạy <b>setup()</b>, triển khai phiên bản mới rồi bấm nút ⟳ trên app.</span></div>` : '';
+  const missHtml = (...ts) => {
+    const ms = missOf(...ts); if (!ms.length) return '';
+    const names = ms.map(t => `<b>${esc(t)}</b>`).join(', ');
+    // Máy chủ báo "Không có bảng" = bản đang chạy vẫn là Code.gs cũ; "Không thấy tab" = Code.gs mới rồi nhưng chưa chạy setup()
+    const old = ms.some(t => /Không có bảng/.test(DB.miss[t])), url = String((window.APP_CONFIG || {}).apiUrl || '').replace(/\/exec$/, '').slice(-8);
+    const how = !(App.user && App.user.admin) ? 'Báo quản trị viên cập nhật máy chủ.'
+      : old ? `Địa chỉ máy chủ app đang dùng vẫn chạy <b>Code.gs cũ</b>. Trong Apps Script: <b>Triển khai → Quản lý triển khai</b>, chọn bản có mã triển khai kết thúc bằng <b>…${esc(url)}</b> → ✏ → <b>Phiên bản: Phiên bản mới</b> → Triển khai, rồi bấm ⟳ trên app.`
+        : 'Code.gs mới đã chạy nhưng Google Sheet chưa có tab. Trong Apps Script: chọn hàm <b>setup</b> → <b>Chạy</b>, rồi bấm ⟳ trên app.';
+    return `<div class="card fwarn">${Icon('alert')}<span>Máy chủ chưa có bảng ${names} nên chưa lưu được. ${how}</span></div>`;
+  };
   V.gridList = async it => {
     // list.alt: nút chuyển sang bảng khác cùng mục (máy tính: trên thanh tìm; điện thoại: cạnh ô thời gian)
     const altBtn = cls => { const a = (TT()[it.table].list || {}).alt; return a ? `<a class="btn ghost ${cls}" href="#/i/${enc(a.key)}" title="${esc(a.d || '')}">${Icon(a.ic || 'table')}<span>${esc(a.l)}</span></a>` : ''; };
