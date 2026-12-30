@@ -465,8 +465,8 @@
     }
     return vIdx.m.get(String(r.id)) || [];
   }
-  // Tên vendor không trùng (1 vendor có thể có nhiều hạng mục)
-  const vendorNames = (r, db) => { const m = new Map(); vendorsOf(r, db).forEach(x => { const s = String(x.Ten_vendor || '').trim(), k = U.norm(s); if (s && !m.has(k)) m.set(k, s); }); return [...m.values()]; };
+  // Tên vendor (hoặc hạng mục) không trùng của 1 thư — 1 vendor có thể có nhiều hạng mục
+  const vendorNames = (r, db, col = 'Ten_vendor') => { const m = new Map(); vendorsOf(r, db).forEach(x => { const s = String(x[col] || '').trim(), k = U.norm(s); if (s && !m.has(k)) m.set(k, s); }); return [...m.values()]; };
   // 'Đúng hạn' | 'Trễ hạn' (đã phát hành) · 'Quá hạn' | 'Đang xử lý' · 'Chờ nhà thầu' · '' (đã phát hành nhưng thiếu ngày)
   function vendorStatus(r, db) {
     if (vendorWaiting(r)) return 'Chờ nhà thầu';
@@ -487,6 +487,7 @@
       { n: 'Nguoi_giao', l: 'Người giao', t: 'ref', ref: 'Danh_Ba' },
       { n: 'So_luong_vendor', l: 'Số lượng vendor', t: 'number', v: (r, db) => vendorNames(r, db).length },
       { n: 'Ten_vendor', l: 'Tên vendor', t: 'text', w: 260, v: (r, db) => vendorNames(r, db).join('; ') },
+      { n: 'Hang_muc', l: 'Hạng mục / thiết bị', t: 'text', w: 240, v: (r, db) => vendorNames(r, db, 'Hang_muc').join('; ') },
       { n: 'Ket_qua', l: 'Kết quả', t: 'text', w: 210, v: (r, db) => {
         const vs = vendorsOf(r, db), c = V_KQ.map(k => [k, vs.filter(x => x.Ket_qua === k).length]).filter(x => x[1]), no = vs.filter(x => !x.Ket_qua).length;
         if (!c.length || (c.length === 1 && !no)) return c.length ? c[0][0] : '';   // mọi vendor cùng 1 kết quả → ghi gọn
@@ -501,11 +502,12 @@
       { n: 'Ghi_chu', l: 'Ghi chú', t: 'longtext' },
       { n: 'File_phat_hanh', l: 'File phát hành', t: 'file' }
     ],
-    list: { tcols: ['Goi_thau', 'So_cong_van', 'Ngay_toi', 'So_luong_vendor', 'Ten_vendor', 'Ket_qua', 'Nguoi_giao', 'Trang_thai', '_badge', 'Han_xu_ly',
+    list: { tcols: ['Goi_thau', 'So_cong_van', 'Ngay_toi', 'So_luong_vendor', 'Ten_vendor', 'Hang_muc', 'Ket_qua', 'Nguoi_giao', 'Trang_thai', '_badge', 'Han_xu_ly',
         'Ngay_phat_hanh', 'So_CV_phat_hanh', 'File_phat_hanh', 'Trinh_lai_cua', 'Ghi_chu'],
+      newCols: { v: 2, cols: ['Hang_muc'], after: 'Ten_vendor' },   // cột thêm sau 0.20.1
       badgeLabel: 'Thời hạn', group: 'Trang_thai', filter: 'Goi_thau', lead: 'Goi_thau', sort: 'Ngay_toi', desc: true, cols: ['Ngay_toi', 'Trang_thai'], range: true,
       sum: 'So_luong_vendor', unit: 'vendor', countUnit: 'thư', alt: { key: 'Vendor_danh_gia', l: 'Theo vendor', ic: 'users', d: 'Mỗi vendor 1 dòng: tra kết quả từng vendor, từng hạng mục' } },
-    detail: { stats: ['Ngay_toi', 'Han_xu_ly', 'Ngay_phat_hanh', 'So_luong_vendor'], hide: ['Ten_vendor', 'Ket_qua'],
+    detail: { stats: ['Ngay_toi', 'Han_xu_ly', 'Ngay_phat_hanh', 'So_luong_vendor'], hide: ['Ten_vendor', 'Hang_muc', 'Ket_qua'],
       progress: r => vendorWaiting(r) || (vendorIssued(r) && !r.Ngay_phat_hanh) ? null : { from: 'Ngay_toi', to: 'Han_xu_ly', done: 'Ngay_phat_hanh' } },
     badge: (r, db) => {
       const s = vendorStatus(r, db);
