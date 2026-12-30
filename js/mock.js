@@ -28,6 +28,7 @@
     const ng = { a: id(), b: id(), c: id() };
     const db = { a: id(), b: id(), c: id() };
     const tr = [id(), id(), id(), id(), id(), id()];
+    const vd = [id(), id(), id(), id(), id(), id(), id(), id()];
     const alb = ['anh_canhan', 'tot_nghiep_dh', 'cong_tac_lp1', 'thi_tcdg'];
     const t = {
       THONGTIN_CANHAN: [{ ID: id(), HoTen: 'Nguyễn Văn Demo', NgaySinh: '1995-01-01', Hoc_vi: 'Thạc sĩ', Nhom_mau: 'O', SoCCCD: '000000000001',
@@ -105,6 +106,23 @@
         { id: id(), id_transmittal: tr[1], So_Transmittal_Out: 'T-0393 (demo)', So_CaRs: 'CaRs 0269 (R1)', 'Document Number': '', Description: 'Comm sheet', Rev: 'A', Status: 'C: Disapproved', File: '', Ngay_hoan_hanh: day(-15) },
         { id: id(), id_transmittal: tr[5], So_Transmittal_Out: 'T-0201 (demo)', So_CaRs: 'CaRs 0101 (R2)', 'Document Number': 'LP1-T19-DSL-0006 (demo)', Description: 'Comm sheet', Rev: '1', Status: 'A: Approved', File: '', Ngay_hoan_hanh: day(-64) }
       ],
+      Danh_gia_vendor: [
+        { id: vd[0], Goi_thau: 'T22', So_cong_van: 'T-0480 (demo)', Ngay_toi: day(-64), Nguoi_giao: db.a, Trang_thai: 'Đã phát hành', So_CV_phat_hanh: '1201/LP-TCXL (demo)', Ngay_phat_hanh: day(-53), Trinh_lai_cua: '', Ghi_chu: '', File_phat_hanh: '' },
+        { id: vd[1], Goi_thau: 'T22', So_cong_van: 'T-0476 (demo)', Ngay_toi: day(-60), Nguoi_giao: db.a, Trang_thai: 'Đã phát hành', So_CV_phat_hanh: '1215/LP-TCXL (demo)', Ngay_phat_hanh: day(-40), Trinh_lai_cua: '', Ghi_chu: 'Đề nghị bổ sung hợp đồng tương tự (demo)', File_phat_hanh: '' },
+        { id: vd[2], Goi_thau: 'T23', So_cong_van: 'PM-035 (demo)', Ngay_toi: day(-95), Nguoi_giao: db.b, Trang_thai: 'Đã phát hành', So_CV_phat_hanh: '1120/LP-TCXL (demo)', Ngay_phat_hanh: day(-84), Trinh_lai_cua: '', Ghi_chu: '', File_phat_hanh: '' },
+        { id: vd[3], Goi_thau: 'T22', So_cong_van: 'T-0506 (demo)', Ngay_toi: day(-28), Nguoi_giao: db.a, Trang_thai: 'Đã phát hành', So_CV_phat_hanh: '1302/LP-TCXL (demo)', Ngay_phat_hanh: day(-16), Trinh_lai_cua: vd[1], Ghi_chu: '', File_phat_hanh: '' },
+        { id: vd[4], Goi_thau: 'T23', So_cong_van: 'PM-048 (demo)', Ngay_toi: day(-12), Nguoi_giao: db.b, Trang_thai: 'Đang trình ký', So_CV_phat_hanh: '', Ngay_phat_hanh: '', Trinh_lai_cua: '', Ghi_chu: '', File_phat_hanh: '' },
+        { id: vd[5], Goi_thau: 'T22', So_cong_van: '26-0234 (demo)', Ngay_toi: day(-17), Nguoi_giao: db.a, Trang_thai: 'Đang đánh giá', So_CV_phat_hanh: '', Ngay_phat_hanh: '', Trinh_lai_cua: '', Ghi_chu: 'Thiếu báo cáo tài chính (demo)', File_phat_hanh: '' },
+        { id: vd[6], Goi_thau: 'T19', So_cong_van: 'T-0031 (demo)', Ngay_toi: day(-3), Nguoi_giao: db.b, Trang_thai: 'Đang đánh giá', So_CV_phat_hanh: '', Ngay_phat_hanh: '', Trinh_lai_cua: '', Ghi_chu: '', File_phat_hanh: '' },
+        { id: vd[7], Goi_thau: 'T22', So_cong_van: '26-0238 (demo)', Ngay_toi: day(-21), Nguoi_giao: db.a, Trang_thai: 'Chờ nhà thầu bổ sung', So_CV_phat_hanh: '', Ngay_phat_hanh: '', Trinh_lai_cua: '', Ghi_chu: 'Chờ catalogue bản gốc (demo)', File_phat_hanh: '' }
+      ],
+      Vendor_danh_gia: [
+        [0, 'Công ty Máng cáp Phương Nam', 'Máng cáp và phụ kiện', 'Chấp thuận'], [1, 'Công ty Phun sương Hải Hà', 'Hệ thống phun sương dập bụi', 'Yêu cầu làm rõ'],
+        [2, 'Hãng Quạt Đông Á', 'Quạt thổi khí', 'Chấp thuận'], [2, 'Công ty Van Thành Đạt', 'Van đường nước', 'Chấp thuận'], [2, 'Công ty Xi lanh Minh Long', 'Xi lanh thuỷ lực', 'Chấp thuận'], [2, 'Công ty Rung Việt Tín', 'Bộ rung phễu', 'Yêu cầu làm rõ'],
+        [3, 'Công ty Phun sương Hải Hà', 'Hệ thống phun sương dập bụi', 'Không chấp thuận'],
+        [4, 'Hãng Đo lường Bắc Hải', 'Lưu lượng kế', 'Chấp thuận'], [4, 'Hãng Điện Tân Phong', 'Công tắc hành trình', 'Chấp thuận'], [4, 'Hãng Điện Tân Phong', 'Công tắc tốc độ', ''],
+        [5, 'Công ty Cơ điện Hưng Thịnh', 'Lắp đặt điện', ''], [6, 'Công ty Cáp điện An Bình', 'Cáp động lực', ''], [6, 'Công ty Cáp điện An Bình', 'Cáp điều khiển', ''], [7, 'Hãng Thiết bị Tân Hải', 'Máy cấp liệu', '']
+      ].map(([i, n, h, k]) => ({ id: id(), id_danh_gia: vd[i], Ten_vendor: n + ' (demo)', Hang_muc: h, Ket_qua: k })),
       Cong_viec_duoc_giao: [
         { id: id(), Ten_cong_viec: 'Tổng hợp báo cáo tuần (demo)', Ngay_giao: day(-3), Nguoi_giao: db.a, Trang_thai: 'Đang xử lý', Ngay_hoan_thanh: '', Ghi_chu: '' },
         { id: id(), Ten_cong_viec: 'Rà soát danh mục vật tư dự phòng (demo)', Ngay_giao: day(-15), Nguoi_giao: db.b, Trang_thai: 'Đã xử lý', Ngay_hoan_thanh: day(-8), Ghi_chu: '' },
@@ -161,7 +179,7 @@
 
     const users = [
       { Email: 'dong.nghiep@demo', Ho_ten: 'Đồng nghiệp (demo)', Kich_hoat: true, Admin: false, Goi_thau: 'T22',
-        Quyen: { DASH_CONGVIEC: 'view', Cong_viec: 'edit', Document_no_In: 'edit', Document_no_Out: 'edit', Danh_sach_goi_thau: 'view', Danh_Ba: 'view', Kiem_tra_hang: 'view', 'HINH_ANH#cong_tac_lp1': 'view' } }
+        Quyen: { DASH_CONGVIEC: 'view', Cong_viec: 'edit', Document_no_In: 'edit', Document_no_Out: 'edit', Danh_sach_goi_thau: 'view', Danh_Ba: 'view', Kiem_tra_hang: 'view', Danh_gia_vendor: 'edit', 'HINH_ANH#cong_tac_lp1': 'view' } }
     ];
     return { db: { tables: t, users, config: {} }, files };
   }

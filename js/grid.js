@@ -73,7 +73,8 @@
   G.text = (t, r, n) => G.keys(t, r, n).filter(k => k !== EMPTY).map(k => G.label(t, n, k)).join(', ');
   // Giá trị trạng thái → màu nhãn (nhìn màu biết ngay, không phải đọc chữ)
   const PILL = { 'Đang xử lý': 'info', 'Hoàn thành': 'ok', 'Đã xử lý': 'ok', 'Đã chuyển': 'muted', 'Đang hoạt động': 'ok', 'Dừng hoạt động': 'muted',
-    'Thu': 'ok', 'Chi': 'bad', 'Họ đang nợ mình': 'bad', 'Mình đang nợ họ': 'warn', 'Đã tất toán': 'ok' };
+    'Thu': 'ok', 'Chi': 'bad', 'Họ đang nợ mình': 'bad', 'Mình đang nợ họ': 'warn', 'Đã tất toán': 'ok',
+    'Đang đánh giá': 'info', 'Chờ nhà thầu bổ sung': 'muted', 'Đang trình ký': 'warn', 'Đã phát hành': 'ok', 'Chấp thuận': 'ok', 'Yêu cầu làm rõ': 'warn', 'Không chấp thuận': 'bad' };
   const OUT = { A: 'ok', B: 'info', C: 'bad', D: 'muted', E: 'muted' };   // trạng thái trả lời (Out), như nhãn ở trang tài liệu đi
   G.cell = (t, r, n) => {
     if (n === '_badge') return Views.badgeHtml(DB.badge(t, r));

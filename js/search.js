@@ -89,7 +89,7 @@
       const val = r => L.sort ? String(DB.val(t, r, L.sort) || '') : '';
       const sc = new Map(rows.map(r => [r, score(DB.title(t, r), q)]));
       rows.sort((a, b) => sc.get(b) - sc.get(a) || val(b).localeCompare(val(a)));   // khớp tên trước, rồi mới nhất trước
-      const it = t === 'HINH_ANH' ? null : menu.find(m => m.table === t);
+      const it = t === 'HINH_ANH' ? null : menu.find(m => m.table === t) || (TT()[t].permOf ? { href: '#/i/' + enc(t) } : null);
       return { l: TT()[t].label, n: rows.length, best: Math.max(sc.get(rows[0]), t === 'Cong_viec' ? 2 : 0),   // transmittal là việc chính → luôn ở nhóm trên
          items: rows.slice(0, PER).map(r => recItem(t, r)),
         more: it && rows.length > PER ? { k: 'more', href: `${it.href}?q=${enc(q)}`, l: `Xem cả ${U.int(rows.length)} kết quả trong ${TT()[t].label}` } : null };

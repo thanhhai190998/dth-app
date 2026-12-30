@@ -25,6 +25,7 @@
     send: '<path d="M12 12V3M8 7l4-4 4 4"/><path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5h-4l-1 2H9l-1-2z"/>',
     check: '<rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12l3 3 5-6"/>',
     inspect: '<path d="M9 3h6v3H9z"/><path d="M15 4h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M9 13l2 2 4-4"/>',
+    factory: '<path d="M3 21V9l6 4V9l6 4V4h4l2 17z"/><path d="M8 17h.01M12 17h.01M16 17h.01"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
     contacts: '<rect x="5" y="3" width="15" height="18" rx="2"/><circle cx="12.5" cy="10" r="2.5"/><path d="M9 16.5c.6-1.6 2-2.5 3.5-2.5s2.9.9 3.5 2.5M3 8h3M3 12h3M3 16h3"/>',
     tool: '<rect x="3" y="8" width="18" height="12" rx="2"/><path d="M8 8V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18M10 13v2h4v-2"/>',

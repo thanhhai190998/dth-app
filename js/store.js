@@ -34,6 +34,7 @@
   const CHUNK = 6;   // số bảng tối đa trong 1 lần gọi ngầm
 
   const DB = (window.DB = {
+    miss: {},          // bảng máy chủ chưa có (Code.gs / Google Sheet chưa cập nhật) → { bảng: lỗi }
     data: {}, pending: {}, fresh: new Set(), queue: new Set(), track: new Set(), noBatch: false,
     onChange: null,   // main.js đặt: (danh sách bảng vừa đổi) => vẽ lại trang đang xem
 
@@ -110,9 +111,10 @@
       const changed = [];
       Object.keys(res).forEach(t => {
         const rows = res[t];
-        if (!Array.isArray(rows)) { console.warn(t, rows && rows.error); if (!this.data[t]) this.data[t] = []; return; }
+        if (!Array.isArray(rows)) { console.warn(t, rows && rows.error); if (/Không có bảng|Không thấy tab/.test((rows && rows.error) || '')) this.miss[t] = rows.error; if (!this.data[t]) this.data[t] = []; return; }
         if (this.data[t] && window.Outbox && Outbox.busy(t)) return;   // còn thay đổi đang lưu nền (outbox.js) → giữ dữ liệu trên máy
         const had = this.data[t];
+        delete this.miss[t];
         this.fresh.add(t);
         if (had && JSON.stringify(had) === JSON.stringify(rows)) return;
         this.data[t] = rows;

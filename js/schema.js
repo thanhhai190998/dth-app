@@ -13,7 +13,8 @@
 //    range = bộ lọc thời gian theo cột sort
 //  Chi tiết (detail): stats = các mốc làm nổi bật ở đầu trang, hide = cột không hiện (vd trùng với nhãn tình trạng)
 //  Thuộc tính khác: req (bắt buộc), init ('today' hoặc giá trị mặc định),
-//    enc (mã hoá bằng mật khẩu chủ), v (cột ảo — hàm tính, không lưu vào Sheet)
+//    enc (mã hoá bằng mật khẩu chủ), v (cột ảo — hàm tính, không lưu vào Sheet), pick (ref: luôn hiện ô gõ để tìm, không hiện nút bấm)
+//  Bảng: permOf = dùng chung quyền với bảng khác, cascade = bảng con xoá theo, check = kiểm tra trước khi lưu, list.alt = nút chuyển sang bảng khác
 //
 //  Muốn thêm cột: thêm 1 dòng vào fields (và thêm cột cùng tên trong Sheet).
 //  Muốn thêm giá trị cho danh sách chọn: sửa opts.
@@ -295,7 +296,7 @@
       { n: 'Han_tra_loi_ngay', l: 'Hạn trả lời transmittal (ngày)', t: 'number' }
     ],
     list: { tcols: ['MaGoiThau', 'Noi_dung', 'Tinh_trang', 'Ten_NhaThau', 'Loai_HĐ', 'Ngayky_HopDong', 'NgayBatDauCongViec', 'Ngay_ketThuc_duKien', 'Han_tra_loi_ngay'], sort: 'MaGoiThau', cols: ['Ten_NhaThau', 'Tinh_trang'] },
-    related: [{ t: 'Cong_viec', fk: 'Goi_thau', l: 'Transmittal' }, { t: 'Kiem_tra_hang', fk: 'Goi_thau', l: 'Kiểm tra vật tư' }]
+    related: [{ t: 'Cong_viec', fk: 'Goi_thau', l: 'Transmittal' }, { t: 'Danh_gia_vendor', fk: 'Goi_thau', l: 'Đánh giá vendor', hideEmpty: true }, { t: 'Kiem_tra_hang', fk: 'Goi_thau', l: 'Kiểm tra vật tư' }]
   };
 
   T.Cong_viec = {
@@ -445,6 +446,116 @@
     badge: r => { const s = String(r.Status || '').split(':')[0].trim(); return s ? { text: 'Trạng thái ' + s, cls: OUT_ST[s] || '' } : null; }
   };
 
+  // ---------------- ĐÁNH GIÁ VENDOR (nhà cung cấp / nhà sản xuất / nhà thầu phụ) ----------------
+  // Danh_gia_vendor: mỗi thư / công văn / transmittal đệ trình 1 dòng (tiến độ, công văn phát hành).
+  // Vendor_danh_gia: các vendor trong thư, mỗi hạng mục của 1 vendor 1 dòng (kết quả) — dùng chung quyền với Danh_gia_vendor (permOf).
+  // Hạn xử lý = Ngày tới + "Hạn trả lời (ngày)" của gói thầu; đang chờ nhà thầu bổ sung thì không tính trễ.
+  const V_ST = ['Đang đánh giá', 'Chờ nhà thầu bổ sung', 'Đang trình ký', 'Đã phát hành'];
+  const V_KQ = ['Chấp thuận', 'Yêu cầu làm rõ', 'Không chấp thuận'];
+  const vendorIssued = r => r.Trang_thai === V_ST[3];
+  const vendorWaiting = r => r.Trang_thai === V_ST[1];
+  const vendorDue = r => !vendorIssued(r) && !vendorWaiting(r);   // việc đang ở phía mình → tính hạn
+  // Vendor của 1 thư (dựng sẵn theo thư, dữ liệu đổi thì dựng lại)
+  let vIdx = { rows: null, n: -1, m: new Map() };
+  function vendorsOf(r, db) {
+    const rows = db.rows('Vendor_danh_gia');
+    if (vIdx.rows !== rows || vIdx.n !== rows.length) {
+      vIdx = { rows, n: rows.length, m: new Map() };
+      rows.forEach(x => { const k = String(x.id_danh_gia || ''); if (!vIdx.m.has(k)) vIdx.m.set(k, []); vIdx.m.get(k).push(x); });
+    }
+    return vIdx.m.get(String(r.id)) || [];
+  }
+  // Tên vendor không trùng (1 vendor có thể có nhiều hạng mục)
+  const vendorNames = (r, db) => { const m = new Map(); vendorsOf(r, db).forEach(x => { const s = String(x.Ten_vendor || '').trim(), k = U.norm(s); if (s && !m.has(k)) m.set(k, s); }); return [...m.values()]; };
+  // 'Đúng hạn' | 'Trễ hạn' (đã phát hành) · 'Quá hạn' | 'Đang xử lý' · 'Chờ nhà thầu' · '' (đã phát hành nhưng thiếu ngày)
+  function vendorStatus(r, db) {
+    if (vendorWaiting(r)) return 'Chờ nhà thầu';
+    const dl = deadlineOf(r, db, 'Ngay_toi');
+    if (vendorIssued(r)) return !r.Ngay_phat_hanh || !dl ? '' : U.parseDate(r.Ngay_phat_hanh) > dl ? 'Trễ hạn' : 'Đúng hạn';
+    return dl && U.parseDate(U.today()) > dl ? 'Quá hạn' : 'Đang xử lý';
+  }
+
+  T.Danh_gia_vendor = {
+    label: 'Đánh giá vendor', key: 'id', title: r => r.So_cong_van || '(chưa có số)',
+    sub: (r, db) => { const n = vendorNames(r, db); return [r.Goi_thau, n.slice(0, 3).join(', ') + (n.length > 3 ? ` và ${n.length - 3} vendor khác` : '')].filter(Boolean).join(' · '); },
+    needs: ['Danh_sach_goi_thau', 'Danh_Ba', 'Vendor_danh_gia'],
+    cascade: { t: 'Vendor_danh_gia', fk: 'id_danh_gia', unit: 'vendor' },   // xoá thư thì xoá luôn các vendor trong thư
+    fields: [
+      { n: 'Goi_thau', l: 'Gói thầu', t: 'ref', ref: 'Danh_sach_goi_thau', req: true },
+      { n: 'So_cong_van', l: 'Tên công văn / Thư / Trans', t: 'text', req: true, w: 250, ph: 'VD: LP1/PAC22-LP1PP/G/T-0506' },
+      { n: 'Ngay_toi', l: 'Ngày tới', t: 'date', init: 'today', req: true },
+      { n: 'Nguoi_giao', l: 'Người giao', t: 'ref', ref: 'Danh_Ba' },
+      { n: 'So_luong_vendor', l: 'Số lượng vendor', t: 'number', v: (r, db) => vendorNames(r, db).length },
+      { n: 'Ten_vendor', l: 'Tên vendor', t: 'text', w: 260, v: (r, db) => vendorNames(r, db).join('; ') },
+      { n: 'Ket_qua', l: 'Kết quả', t: 'text', w: 210, v: (r, db) => {
+        const vs = vendorsOf(r, db), c = V_KQ.map(k => [k, vs.filter(x => x.Ket_qua === k).length]).filter(x => x[1]), no = vs.filter(x => !x.Ket_qua).length;
+        if (!c.length || (c.length === 1 && !no)) return c.length ? c[0][0] : '';   // mọi vendor cùng 1 kết quả → ghi gọn
+        return [...c.map(([k, n]) => n + ' ' + k.toLowerCase()), no && no + ' chưa có'].filter(Boolean).join(' · ');
+      } },
+      { n: 'Trang_thai', l: 'Trạng thái phát hành', t: 'enum', opts: V_ST, init: V_ST[0], req: true, w: 178 },
+      { n: 'Han_xu_ly', l: 'Hạn xử lý', t: 'date', v: (r, db) => U.isoOf(deadlineOf(r, db, 'Ngay_toi')) },
+      { n: 'So_CV_phat_hanh', l: 'Số công văn phát hành', t: 'text', ph: 'Để trống nếu văn thư chưa cấp số' },
+      { n: 'Ngay_phat_hanh', l: 'Ngày phát hành', t: 'date' },
+      { n: 'Trinh_lai_cua', l: 'Trình lại của thư', t: 'ref', ref: 'Danh_gia_vendor', pick: true, w: 210,
+        hint: 'Chọn thư trước nếu nhà thầu trình lại hồ sơ của vendor đã nộp.' },
+      { n: 'Ghi_chu', l: 'Ghi chú', t: 'longtext' },
+      { n: 'File_phat_hanh', l: 'File phát hành', t: 'file' }
+    ],
+    list: { tcols: ['Goi_thau', 'So_cong_van', 'Ngay_toi', 'So_luong_vendor', 'Ten_vendor', 'Ket_qua', 'Nguoi_giao', 'Trang_thai', '_badge', 'Han_xu_ly',
+        'Ngay_phat_hanh', 'So_CV_phat_hanh', 'File_phat_hanh', 'Trinh_lai_cua', 'Ghi_chu'],
+      badgeLabel: 'Thời hạn', group: 'Trang_thai', filter: 'Goi_thau', lead: 'Goi_thau', sort: 'Ngay_toi', desc: true, cols: ['Ngay_toi', 'Trang_thai'], range: true,
+      sum: 'So_luong_vendor', unit: 'vendor', countUnit: 'thư', alt: { key: 'Vendor_danh_gia', l: 'Theo vendor', ic: 'users', d: 'Mỗi vendor 1 dòng: tra kết quả từng vendor, từng hạng mục' } },
+    detail: { stats: ['Ngay_toi', 'Han_xu_ly', 'Ngay_phat_hanh', 'So_luong_vendor'], hide: ['Ten_vendor', 'Ket_qua'],
+      progress: r => vendorWaiting(r) || (vendorIssued(r) && !r.Ngay_phat_hanh) ? null : { from: 'Ngay_toi', to: 'Han_xu_ly', done: 'Ngay_phat_hanh' } },
+    badge: (r, db) => {
+      const s = vendorStatus(r, db);
+      if (vendorWaiting(r)) return { text: s, cls: 'muted' };
+      if (vendorIssued(r)) return s ? { text: s, cls: s === 'Trễ hạn' ? 'warn' : 'ok' } : { text: 'Đã phát hành', cls: 'ok' };
+      const dl = deadlineOf(r, db, 'Ngay_toi');
+      if (!dl) return { text: 'Đang xử lý', cls: 'info' };
+      const n = U.daysBetween(U.today(), dl);
+      return n < 0 ? { text: 'Quá ' + (-n) + ' ngày', cls: 'bad' } : { text: n === 0 ? 'Hạn hôm nay' : 'Còn ' + n + ' ngày', cls: n <= 3 ? 'warn' : 'info' };
+    },
+    related: [{ t: 'Vendor_danh_gia', fk: 'id_danh_gia', l: 'Vendor trong thư' }, { t: 'Danh_gia_vendor', fk: 'Trinh_lai_cua', l: 'Các lần trình lại', hideEmpty: true }],
+    inline: { t: 'Vendor_danh_gia', fk: 'id_danh_gia', label: 'Vendor trong thư', unit: 'vendor', ic: 'users', uniq: ['Ten_vendor', 'Hang_muc'],
+      hint: 'Một vendor có nhiều hạng mục thì ghi mỗi hạng mục 1 dòng.',
+      cols: [{ n: 'Ten_vendor', l: 'Tên vendor', w: 'minmax(0, 1.7fr)' }, { n: 'Hang_muc', l: 'Hạng mục / thiết bị', w: 'minmax(0, 1.7fr)' }, { n: 'Ket_qua', l: 'Kết quả', w: '176px' }] },
+    // Kiểm tra trước khi lưu: out = giá trị trên form (được sửa), kids = các vendor đang nhập (null = không được sửa vendor)
+    check: (out, kids) => {
+      const errs = []; let note = '';
+      if (out.Ngay_phat_hanh && vendorDue(out)) { out.Trang_thai = V_ST[3]; note = 'trạng thái chuyển sang ' + V_ST[3]; }   // có ngày phát hành → đã phát hành
+      if (vendorIssued(out) && !out.Ngay_phat_hanh) errs.push(['Ngay_phat_hanh', 'Đã phát hành thì cần ngày phát hành']);
+      if (out.Ngay_phat_hanh && out.Ngay_toi && out.Ngay_phat_hanh < out.Ngay_toi) errs.push(['Ngay_phat_hanh', 'Ngày phát hành sớm hơn ngày tới']);
+      const no = kids && vendorIssued(out) ? kids.filter(x => !x.Ket_qua).length : 0;
+      const ask = !kids || !vendorIssued(out) ? '' : !kids.length ? 'Thư đã phát hành nhưng chưa nhập vendor nào nên sẽ không vào thống kê. Vẫn lưu?'
+        : no ? `Thư đã phát hành nhưng ${no} vendor chưa chọn kết quả. Vẫn lưu?` : '';
+      return { errs, ask, note };
+    }
+  };
+
+  const V_CLS = { 'Chấp thuận': 'ok', 'Yêu cầu làm rõ': 'warn', 'Không chấp thuận': 'bad' };
+  const vParent = (r, db) => db.get('Danh_gia_vendor', r.id_danh_gia) || {};
+  T.Vendor_danh_gia = {
+    label: 'Vendor', key: 'id', permOf: 'Danh_gia_vendor', title: r => r.Ten_vendor,
+    sub: (r, db) => [r.Hang_muc, vParent(r, db).Goi_thau].filter(Boolean).join(' · '),
+    needs: ['Danh_gia_vendor', 'Danh_sach_goi_thau'],
+    fields: [
+      { n: 'id_danh_gia', l: 'Thư đệ trình', t: 'ref', ref: 'Danh_gia_vendor', req: true, pick: true, w: 250 },
+      { n: 'Ten_vendor', l: 'Tên vendor', t: 'enum', other: true, opts: [], req: true, w: 260 },
+      { n: 'Hang_muc', l: 'Hạng mục / thiết bị', t: 'text', w: 220 },
+      { n: 'Ket_qua', l: 'Kết quả', t: 'enum', opts: V_KQ, w: 160 },
+      { n: 'Goi_thau', l: 'Gói thầu', t: 'ref', ref: 'Danh_sach_goi_thau', w: 96, v: (r, db) => vParent(r, db).Goi_thau || '' },
+      { n: 'Ngay_toi', l: 'Ngày tới', t: 'date', v: (r, db) => vParent(r, db).Ngay_toi || '' },
+      { n: 'Trang_thai', l: 'Trạng thái phát hành', t: 'enum', opts: V_ST, w: 178, v: (r, db) => vParent(r, db).Trang_thai || '' },
+      { n: 'So_CV_phat_hanh', l: 'Số công văn phát hành', t: 'text', v: (r, db) => vParent(r, db).So_CV_phat_hanh || '' },
+      { n: 'Ngay_phat_hanh', l: 'Ngày phát hành', t: 'date', v: (r, db) => vParent(r, db).Ngay_phat_hanh || '' }
+    ],
+    list: { tcols: ['Ten_vendor', 'Hang_muc', 'Goi_thau', 'Ket_qua', 'id_danh_gia', 'Ngay_toi', 'Trang_thai', 'So_CV_phat_hanh', 'Ngay_phat_hanh'],
+      group: 'Ket_qua', sort: 'Ngay_toi', desc: true, cols: ['id_danh_gia'], range: true, countUnit: 'lượt vendor',
+      alt: { key: 'Danh_gia_vendor', l: 'Theo thư', ic: 'mail', d: 'Mỗi thư / công văn / transmittal 1 dòng' } },
+    badge: r => r.Ket_qua ? { text: r.Ket_qua, cls: V_CLS[r.Ket_qua] || 'info' } : { text: 'Chưa có kết quả', cls: 'muted' }
+  };
+
   T.Cong_viec_duoc_giao = {
     label: 'Task', key: 'id', title: r => r.Ten_cong_viec, sub: r => r.Ghi_chu,
     needs: ['Danh_Ba'],
@@ -563,10 +674,11 @@
     const rows = db.rows('GIAODICH_VAY_MUON').filter(x => x.NguoiID === id);
     return sum(rows.filter(x => x.LoaiGiaoDich === plus), x => x.SoTien) - sum(rows.filter(x => x.LoaiGiaoDich === minus), x => x.SoTien);
   }
-  function deadlineOf(r, db) {
+  // col = cột ngày bắt đầu tính hạn (transmittal: ngày nhận tài liệu, đánh giá vendor: ngày tới)
+  function deadlineOf(r, db, col = 'Date_Incoming') {
     const g = db.get('Danh_sach_goi_thau', r.Goi_thau);
     const days = U.num(g && g.Han_tra_loi_ngay) || C().deadlineDaysDefault;
-    return U.addDays(r.Date_Incoming, days);
+    return U.addDays(r[col], days);
   }
   // Transmittal đã chuyển cho người khác (phân công lại) → không còn là việc của mình, không tính hạn
   function transferred(r) { return String(r.Chuyen_cho || '').trim() !== ''; }
@@ -627,6 +739,7 @@
       { key: 'Cong_viec', ic: 'box', desc: 'Transmittal nhà thầu' },
       { key: 'Document_no_In', ic: 'inbox', desc: 'Tài liệu nhận về' },
       { key: 'Document_no_Out', ic: 'send', desc: 'Tài liệu trả lời' },
+      { key: 'Danh_gia_vendor', ic: 'factory', desc: 'Hồ sơ năng lực nhà cung cấp' },
       { key: 'Cong_viec_duoc_giao', ic: 'check', desc: 'Việc được giao thêm' },
       { key: 'Kiem_tra_hang', ic: 'inspect', desc: 'Kiểm đếm, mở kiện' },
       { key: 'Danh_sach_goi_thau', ic: 'folder', desc: 'Hợp đồng, nhà thầu' },
@@ -658,5 +771,6 @@
     })) } : g);
   }
 
-  window.SCHEMA = { tables: T, groups: GROUPS, groupsWithAlbums, transStatus, transPending, transferred, deadlineOf, expiryDays, transDocRows };
+  window.SCHEMA = { tables: T, groups: GROUPS, groupsWithAlbums, transStatus, transPending, transferred, deadlineOf, expiryDays, transDocRows,
+    vendorIssued, vendorWaiting, vendorDue, vendorStatus, vendorsOf, vendorResults: V_KQ };
 })();

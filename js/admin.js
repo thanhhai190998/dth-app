@@ -56,7 +56,7 @@
       <div class="admin-note card" ${u.Admin ? '' : 'hidden'}><span class="gic" style="--gc:var(--g7)">${Icon('shield')}</span><div>Quản trị viên có <b>toàn quyền</b> nên không cần chọn gói thầu hay từng mục.</div></div>
       <div class="card form scoped" ${u.Admin ? 'hidden' : ''}>
         <div class="fsec"><span class="gic" style="--gc:var(--g4)">${Icon('folder')}</span>Gói thầu được xem</div>
-        <div class="muted small">Áp dụng cho Transmittal, Tài liệu đến/đi, Kiểm tra vật tư và Gói thầu.</div>
+        <div class="muted small">Áp dụng cho Transmittal, Tài liệu đến/đi, Đánh giá vendor, Kiểm tra vật tư và Gói thầu.</div>
         <div class="seg goi"><button type="button" class="segb ${goiSel.length ? '' : 'on'}" data-goi="*">Tất cả gói</button>
           ${goiAll.map(g => `<button type="button" class="segb ${goiSel.includes(g) ? 'on' : ''}" data-goi="${esc(g)}">${esc(g)}</button>`).join('')}</div>
       </div>

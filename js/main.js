@@ -23,7 +23,8 @@
       const p = (location.hash.replace(/^#/, '').split('?')[0]).split('/').filter(Boolean).map(s => { try { return decodeURIComponent(s); } catch (e) { return s; } });
       if (p[0] === 'settings') return { ic: 'gear', color: 'var(--g6)' };
       if (p[0] === 'admin') return { ic: p[1] === 'online' ? 'wifi' : 'users', color: 'var(--g7)' };
-      const k = p[1]; if (!k || !window.SCHEMA) return null;
+      let k = p[1]; if (!k || !window.SCHEMA) return null;
+      if (SCHEMA.tables[k] && SCHEMA.tables[k].permOf) k = SCHEMA.tables[k].permOf;
       if (/^HINH_ANH|^ALBUM$/.test(k)) return { ic: 'image', color: 'var(--g5)' };
       for (const g of SCHEMA.groups) for (const it of g.items) if (it.key === k || it.table === k) return { ic: it.ic, color: g.color };
       return null;

@@ -100,7 +100,8 @@
   const DONE = {
     Cong_viec: (a, b) => !a.Ngay_hoan_thanh && !!b.Ngay_hoan_thanh,
     Cong_viec_duoc_giao: (a, b) => (a.Trang_thai === 'Đang xử lý' && !!b.Trang_thai && b.Trang_thai !== 'Đang xử lý') || (!a.Ngay_hoan_thanh && !!b.Ngay_hoan_thanh),
-    Kiem_tra_hang: (a, b) => !a.Ngay_hoan_thanh && !!b.Ngay_hoan_thanh
+    Kiem_tra_hang: (a, b) => !a.Ngay_hoan_thanh && !!b.Ngay_hoan_thanh,
+    Danh_gia_vendor: (a, b) => a.Trang_thai !== 'Đã phát hành' && b.Trang_thai === 'Đã phát hành'
   };
   const PAL = ['#2563eb', '#16a34a', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#facc15'];
   Fx.confetti = () => {

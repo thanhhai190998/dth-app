@@ -98,13 +98,15 @@
       return `<${one ? `a href="#/r/Cong_viec/${encodeURIComponent(DB.keyOf('Cong_viec', x[0]))}"` : 'span'} class="ds${wd % 6 ? '' : ' we'}${i ? '' : ' td'}${x.length ? i <= 3 ? ' warn' : ' on' : ''}" title="${esc(U.fmtDate(d) + (x.length ? ' · hạn: ' + names : ''))}">
         <small>${wd ? 'T' + (wd + 1) : 'CN'}</small><b>${d.getDate()}</b><i>${x.length || ''}</i></${one ? 'a' : 'span'}>`; }).join('')}</div>`;
   };
-  // Transmittal đang chờ: gói, số, người giao, hạn + thanh số ngày đã dùng
-  const waitRows = (rs, lim) => `<div class="wrs">${rs.slice(0, lim).map(r => {
-    const b = DB.badge('Cong_viec', r), g = String(r.Goi_thau || '').slice(0, 5), dl = DB.val('Cong_viec', r, 'Deadline'), who = DB.show('Cong_viec', r, 'Nguoi_giaoviec', true);
-    const total = U.daysBetween(r.Date_Incoming, dl), used = U.daysBetween(r.Date_Incoming, U.today()), p = total > 0 ? Math.max(3, Math.min(100, used / total * 100)) : 100;
-    return `<a class="wr ${b ? b.cls : ''}" href="#/r/Cong_viec/${encodeURIComponent(DB.keyOf('Cong_viec', r))}"><span class="lead tx" style="--gc:${Views.toneOf(g)}">${esc(g || '—')}</span>
-      <span class="wr-m"><b>${esc(DB.title('Cong_viec', r))}</b><small>${[dl && 'Hạn ' + esc(U.fmtDate(dl)), who && 'giao: ' + who].filter(Boolean).join(' · ')}</small></span>${Views.badgeHtml(b)}
-      <span class="wr-b" title="${esc(total > 0 ? `Đã qua ${used} / ${total} ngày` : '')}"><i style="width:${p.toFixed(1)}%"></i></span></a>`; }).join('')}</div>`;
+  // Transmittal / thư vendor đang chờ: gói, số, người giao, hạn + thanh số ngày đã dùng. o = bảng + tên các cột
+  const W_TR = { t: 'Cong_viec', from: 'Date_Incoming', dl: 'Deadline', who: 'Nguoi_giaoviec' }, W_VD = { t: 'Danh_gia_vendor', from: 'Ngay_toi', dl: 'Han_xu_ly', who: 'Nguoi_giao' };
+  const waitRows = (rs, lim, o = W_TR) => `<div class="wrs">${rs.slice(0, lim).map(r => {
+    const t = o.t, vw = t === 'Danh_gia_vendor' && SCHEMA.vendorWaiting(r), b = DB.badge(t, r), g = String(r.Goi_thau || '').slice(0, 5), dl = DB.val(t, r, o.dl), who = DB.show(t, r, o.who, true);
+    const total = U.daysBetween(r[o.from], dl), used = U.daysBetween(r[o.from], U.today()), p = total > 0 ? Math.max(3, Math.min(100, used / total * 100)) : 100;
+    const vs = t === 'Danh_gia_vendor' ? DB.val(t, r, 'Ten_vendor') : '';
+    return `<a class="wr ${b ? b.cls : ''}" href="#/r/${t}/${encodeURIComponent(DB.keyOf(t, r))}"><span class="lead tx" style="--gc:${Views.toneOf(g)}">${esc(g || '—')}</span>
+      <span class="wr-m"><b>${esc(DB.title(t, r))}</b>${vs ? `<small>${esc(vs)}</small>` : ''}<small>${[t === 'Danh_gia_vendor' && esc(r.Trang_thai || ''), dl && !vw && 'Hạn ' + esc(U.fmtDate(dl)), who && 'giao: ' + who].filter(Boolean).join(' · ')}</small></span>${Views.badgeHtml(b)}
+      ${vw ? '' : `<span class="wr-b" title="${esc(total > 0 ? `Đã qua ${used} / ${total} ngày` : '')}"><i style="width:${p.toFixed(1)}%"></i></span>`}</a>`; }).join('')}</div>`;
   // Lịch sắp tới gom theo ngày
   const agenda = evs => {
     const today = U.today(), days = new Map(), F = Cal.fmt;
@@ -334,12 +336,63 @@
     return h + pairs(L, [[7, 5], [6, 6]]);
   }
 
+  // ---------------- PHẦN ĐÁNH GIÁ VENDOR (trong Dashboard công việc) ----------------
+  // vd = các thư đang lọc (gói + khoảng thời gian theo ngày tới), vdDone = thư đã phát hành.
+  // Số vendor đếm theo lượt đánh giá: mỗi hạng mục của 1 vendor tính 1 lượt (mỗi lượt có 1 kết quả).
+  function vendorCards(vd, vdDone, { st, goiAll, last12, vdQ }) {
+    const S = SCHEMA, kids = rs => rs.flatMap(r => S.vendorsOf(r, DB)), all = kids(vd);
+    const KQ = S.vendorResults, stt = r => S.vendorStatus(r, DB);
+    const timed = vdDone.filter(r => stt(r)), ontime = timed.filter(r => stt(r) === 'Đúng hạn').length;
+    const days = timed.map(r => U.daysBetween(r.Ngay_toi, r.Ngay_phat_hanh)).filter(n => n != null && !isNaN(n) && n >= 0);
+    const facts = [`<b>${nf(vd.length, 0)}</b> thư`, `<b>${nf(all.length, 0)}</b> lượt vendor`, timed.length && `đúng hạn <b>${nf(ontime, 0)}/${nf(timed.length, 0)}</b> thư`,
+      days.length && `xử lý trung bình <b>${nf(days.reduce((a, b) => a + b, 0) / days.length, 1)}</b> ngày`].filter(Boolean);
+    let h = `<div class="dsec dwide"><h2>${Icon('factory')}Đánh giá vendor</h2>${vd.length ? `<span>${facts.join(' · ')}</span>` : ''}<a href="#/i/Danh_gia_vendor${vdQ.replace('&', '?')}">Xem danh sách ${Icon('chevron', 'sm')}</a></div>`;
+    if (!vd.length) return h + card('Đánh giá vendor', 'factory', 'var(--g3)', none(Views.rangeText(st.rg) || st.g !== '*' ? 'Không có thư vendor nào khớp bộ lọc' : 'Chưa có thư đánh giá vendor nào'), '', 'dwide');
+
+    const P = [], left = r => U.daysBetween(U.today(), DB.val('Danh_gia_vendor', r, 'Han_xu_ly')), WAIT = 4;
+    // Chưa phát hành: việc phía mình gấp nhất trước, thư đang chờ nhà thầu bổ sung xếp sau
+    const open = [...vd.filter(S.vendorDue).sort((a, b) => left(a) - left(b)), ...vd.filter(S.vendorWaiting).sort((a, b) => String(a.Ngay_toi).localeCompare(String(b.Ngay_toi)))];
+    P.push(w => card('Chưa phát hành, gấp nhất trước', 'clock', 'var(--g5)', open.length
+      ? waitRows(open, WAIT, W_VD) + (open.length > WAIT ? `<a class="dmore" href="#/i/Danh_gia_vendor${vdQ.replace('&', '?')}">Xem cả ${nf(open.length, 0)} thư chưa phát hành ${Icon('chevron', 'sm')}</a>` : '')
+      : none('Đã phát hành hết'), open.length ? `<span class="cnt">${open.length}</span>` : '', w, { sec: 'vwait' }));
+
+    // Kết quả: số lượt vendor theo kết quả (mọi thư đang lọc); bấm → bảng Theo vendor lọc sẵn
+    const C = { 'Chấp thuận': 'var(--ok)', 'Yêu cầu làm rõ': 'var(--warn)', 'Không chấp thuận': 'var(--bad)' };
+    const byK = [...KQ, ''].map(k => ({ label: k || 'Chưa có kết quả', value: all.filter(x => (x.Ket_qua || '') === k).length, c: C[k] || 'var(--muted)',
+      href: '#/i/Vendor_danh_gia?Ket_qua=' + encodeURIComponent(k) + vdQ })).filter(x => x.value);
+    P.push(w => card('Kết quả đánh giá', 'award', 'var(--g2)', byK.length
+      ? `<div class="dnote">Số lượt vendor · một vendor có 2 hạng mục tính 2 lượt</div>${bars(byK, { share: true })}` : none('Chưa nhập vendor nào'), all.length ? `<span class="cnt">${nf(all.length, 0)}</span>` : '', w));
+
+    // Đã phát hành theo tháng: chồng theo kết quả
+    const inM = m => vdDone.filter(r => U.month(r.Ngay_phat_hanh) === m), CLS = ['sok', 'swarn', 'sbad'];   // cùng màu với thẻ Kết quả
+    const mcfg = {
+      title: 'Vendor đã phát hành kết quả theo tháng', labels: last12.map(mLabel), titles: last12.map(m => 'Tháng ' + m.slice(5) + '/' + m.slice(0, 4)), stacked: true, legendSum: true, fmt: v => nf(v, 0), full: v => nf(v, 0),
+      series: KQ.map((k, i) => ({ name: k, cls: CLS[i], values: last12.map(m => kids(inM(m)).filter(x => x.Ket_qua === k).length) })),
+      more: [{ name: 'thư phát hành', th: 'Thư', values: last12.map(m => inM(m).length) }]
+    };
+    const nM = mcfg.series.reduce((s, se) => s + se.values.reduce((a, b) => a + b, 0), 0);
+    P.push(w => card('Vendor đã phát hành 12 tháng qua', 'chart', 'var(--g3)', nM ? `<div class="dnote">Số lượt vendor theo kết quả · tính theo ngày phát hành</div>${columns(mcfg)}` : none('Chưa có kết quả nào được phát hành'),
+      nM ? '<button class="dtbl" type="button">Bảng</button>' : '', w));
+
+    // Theo gói: số thư + số lượt vendor (mọi trạng thái); bấm cột → danh sách của gói
+    if (st.g === '*') {
+      const byG = goiAll.map(g => { const rs = vd.filter(r => r.Goi_thau === g); return { g, n: rs.length, v: kids(rs).length }; }).filter(x => x.n);
+      const gcfg = {
+        title: 'Thư và vendor theo gói', labels: byG.map(x => x.g), titles: byG.map(x => 'Gói ' + x.g), th0: 'Gói', fmt: v => nf(v, 0), full: v => nf(v, 0), legendSum: true, cat: true,
+        hrefs: byG.map(x => '#/i/Danh_gia_vendor?Goi_thau=' + encodeURIComponent(x.g)),
+        series: [{ name: 'Thư', cls: 's1', values: byG.map(x => x.n) }, { name: 'Lượt vendor', cls: 's2', values: byG.map(x => x.v) }]
+      };
+      P.push(w => card('Đánh giá vendor theo gói', 'folder', 'var(--g0)', columns(gcfg), '<button class="dtbl" type="button">Bảng</button>', w));
+    }
+    return h + pairs(P);
+  }
+
   // ---------------- DASHBOARD CÔNG VIỆC ----------------
   async function congViec(st) {
-    await load(['Cong_viec', 'Document_no_In', 'Document_no_Out', 'Cong_viec_duoc_giao', 'Kiem_tra_hang']);
-    const goiAll = [...new Set(DB.rows('Cong_viec').map(r => r.Goi_thau).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
+    await load(['Cong_viec', 'Document_no_In', 'Document_no_Out', 'Cong_viec_duoc_giao', 'Kiem_tra_hang', 'Danh_gia_vendor']);
+    const goiAll = [...new Set([...DB.rows('Cong_viec'), ...(can('Danh_gia_vendor') ? DB.rows('Danh_gia_vendor') : [])].map(r => r.Goi_thau).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }));
     st.g = st.g && (st.g === '*' || goiAll.includes(st.g)) ? st.g : '*';
-    // Khoảng thời gian: transmittal theo ngày nhận tài liệu, vật tư theo ngày thực hiện, task theo ngày giao
+    // Khoảng thời gian: transmittal theo ngày nhận tài liệu, đánh giá vendor theo ngày tới, vật tư theo ngày thực hiện, task theo ngày giao
     st.rg = st.rg || { p: 'all', from: '', to: '' };
     const inR = v => Views.inRange(st.rg, v), allTime = st.rg.p === 'all';
     const inG = r => st.g === '*' || r.Goi_thau === st.g;
@@ -361,7 +414,7 @@
     const tasksDone = tk.filter(r => r.Trang_thai !== 'Đang xử lý' && (r.Trang_thai || r.Ngay_hoan_thanh));   // "Đã xử lý" hoặc trạng thái tự ghi khác
 
     let h = `<div class="dbar">${goiAll.length > 1 ? filterRow('g', [{ v: '*', l: 'Tất cả gói' }, ...goiAll.map(g => ({ v: g, l: g }))], st.g) : ''}
-      ${Views.rangeBox(st.rg, 'Lọc theo ngày nhận tài liệu (transmittal), ngày thực hiện (vật tư), ngày giao (task)')}</div>`;
+      ${Views.rangeBox(st.rg, 'Lọc theo ngày nhận tài liệu (transmittal), ngày tới (đánh giá vendor), ngày thực hiện (vật tư), ngày giao (task)')}</div>`;
     // Bảng Transmittal lọc sẵn theo Status (+ gói đang chọn)
     const trHref = s => '#/i/Cong_viec?Status=' + encodeURIComponent(s) + (st.g === '*' ? '' : '&Goi_thau=' + encodeURIComponent(st.g));
     const trDone = tr.filter(r => r.Ngay_hoan_thanh && !SCHEMA.transferred(r));   // mọi thời gian; đã chuyển cho người khác không tính
@@ -375,6 +428,9 @@
       { ic: 'clock', l: 'Xử lý trung bình', v: avg == null ? '—' : nf(avg, 1), u: avg == null ? '' : ' ngày', delta: days.length && Math.min(...days) < Math.max(...days) ? { t: 'từ ' + Math.min(...days) + ' đến ' + Math.max(...days) + ' ngày', cls: '' } : null }
     ];
     const tiles = [];
+    const vd = can('Danh_gia_vendor') ? DB.rows('Danh_gia_vendor').filter(inG).filter(r => inR(r.Ngay_toi)) : [], vdDone = vd.filter(SCHEMA.vendorIssued);
+    const vdQ = st.g === '*' ? '' : '&Goi_thau=' + encodeURIComponent(st.g);
+    if (can('Danh_gia_vendor')) tiles.push({ ic: 'factory', c: 'var(--g3)', l: 'Đánh giá vendor', open: vd.length - vdDone.length, done: vdDone.length, lo: 'chưa phát hành', ld: 'đã phát hành', u: 'thư', href: '#/i/Danh_gia_vendor' + vdQ.replace('&', '?') });
     if (can('Kiem_tra_hang')) tiles.push({ ic: 'inspect', c: 'var(--g4)', l: 'Kiểm tra vật tư', open: vt.length, done: vtDone.length, lo: 'chưa xong', ld: 'đã xong', u: 'lần kiểm tra', href: '#/i/Kiem_tra_hang' });
     if (st.g === '*' && can('Cong_viec_duoc_giao')) tiles.push({ ic: 'check', c: 'var(--g1)', l: 'Task được giao', open: tasks.length, done: tasksDone.length, lo: 'đang làm', ld: 'đã thực hiện', u: 'task', href: '#/i/Cong_viec_duoc_giao' });
     h += `<div class="kpi-row k5">${trTiles.map(tile).join('')}</div>`;
@@ -460,12 +516,13 @@
         khN ? `<div class="dnote">Số kiện đã thống kê, đã mở, đã kiểm đếm · theo tháng hoàn thành</div>${columns(kcfg)}` : none('Chưa có lần kiểm tra vật tư nào hoàn thành'),
         khN ? '<button class="dtbl" type="button">Bảng</button>' : '', 'dwide');
     }
+    if (can('Danh_gia_vendor')) h += vendorCards(vd, vdDone, { st, goiAll, last12, vdQ });
     return h;
   }
 
   // ---------------- CẢNH BÁO & NHẮC VIỆC ----------------
   async function canhBao() {
-    const ts = ['BANGCAP', 'Chungchi_congviec', 'Quyet_dinh', 'Cong_viec', 'GIAODICH_VAY_MUON', 'NGUOI_VAY_MUON', 'Calendar', 'TAIKHOAN_MATKHAU', 'Cong_viec_duoc_giao'];
+    const ts = ['BANGCAP', 'Chungchi_congviec', 'Quyet_dinh', 'Cong_viec', 'GIAODICH_VAY_MUON', 'NGUOI_VAY_MUON', 'Calendar', 'TAIKHOAN_MATKHAU', 'Cong_viec_duoc_giao', 'Danh_gia_vendor'];
     await load(ts);
     const C = window.APP_CONFIG;
     // Mỗi thẻ: tiêu đề ngắn + ghi chú điều kiện + các phần (mỗi phần là 1 bảng)
@@ -484,6 +541,11 @@
       const left = r => U.daysBetween(U.today(), DB.val('Cong_viec', r, 'Deadline'));
       const rs = DB.rows('Cong_viec').filter(r => SCHEMA.transPending(r) && left(r) <= 3).sort((a, b) => left(a) - left(b));
       add(1, 'Transmittal gấp', 'quá hạn hoặc còn ≤ 3 ngày', 'box', 'var(--g5)', rs.length, () => waitRows(rs, 99));
+    }
+    if (can('Danh_gia_vendor')) {
+      const left = r => U.daysBetween(U.today(), DB.val('Danh_gia_vendor', r, 'Han_xu_ly'));
+      const rs = DB.rows('Danh_gia_vendor').filter(r => SCHEMA.vendorDue(r) && left(r) <= 7).sort((a, b) => left(a) - left(b));
+      add(1.5, 'Đánh giá vendor gấp', 'chưa phát hành, quá hạn hoặc còn ≤ 7 ngày', 'factory', 'var(--g3)', rs.length, () => waitRows(rs, 99, W_VD), rs.length * 80);
     }
     if (can('GIAODICH_VAY_MUON')) {
       const owing = id => { const p = DB.get('NGUOI_VAY_MUON', id); return p ? U.num(DB.val('NGUOI_VAY_MUON', p, 'HoNoMinh')) + U.num(DB.val('NGUOI_VAY_MUON', p, 'MinhNoHo')) : 0; };
@@ -509,7 +571,7 @@
     const total = secs.reduce((s, x) => s + x.n, 0);
     const full = secs.filter(x => x.n), empty = secs.filter(x => !x.n);
     // Thẻ màu trên cùng: tổng số mục + nút nhảy tới từng phần (tên ngắn cho vừa điện thoại)
-    const SHORT = { 1: 'Transmittal', 2: 'Lịch', 3: 'Task', 4: 'Giấy tờ', 5: 'Trả nợ', 6: 'Mật khẩu' };
+    const SHORT = { 1: 'Transmittal', 1.5: 'Vendor', 2: 'Lịch', 3: 'Task', 4: 'Giấy tờ', 5: 'Trả nợ', 6: 'Mật khẩu' };
     let h = `<section class="dhero2 ${total ? 'alert' : 'ok'}"><div class="dh2-m"><div class="dh2-l">Cần chú ý</div><div class="dh2-v">${total} mục</div>
       <div class="dh2-s">${total ? 'Trong mỗi phần, việc gấp nhất ở trên cùng' : 'Không có gì cần xử lý. Tốt lắm!'}</div></div>
       ${full.length > 1 ? `<div class="dh2-c">${full.map(x => `<button type="button" data-jump="s${x.o}">${Icon(x.ic, 'sm')}<span>${esc(SHORT[x.o])}</span><b>${x.n}</b></button>`).join('')}</div>` : ''}</section>`;

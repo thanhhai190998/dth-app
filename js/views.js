@@ -13,7 +13,7 @@
   V.items = () => S().groupsWithAlbums(DB);
   V.findItem = key => {
     for (const g of V.items()) for (const it of g.items) if (it.key === key) return it;
-    if (TT()[key]) return { key, type: 'table', table: key, label: TT()[key].label, perm: key, ic: 'folder' };
+    if (TT()[key]) { const m = metaOf(key); return { key, type: 'table', table: key, label: TT()[key].label, perm: TT()[key].permOf || key, ic: m.ic, color: m.color }; }
     return null;
   };
 
@@ -166,9 +166,9 @@
       { t: 'GIAODICH_THUCHI', ic: 'swap', c: 'var(--g3)', l: 'Ghi thu / chi', d: 'Sổ thu, chi' },
       { t: 'Kiem_tra_hang', ic: 'inspect', c: 'var(--g4)', l: 'Kiểm tra vật tư', d: 'Kiểm đếm, mở kiện' }
     ].filter(a => can(a.t) === 2);
-    // Nhắc việc: giấy tờ sắp hết hạn, lịch 7 ngày tới, hẹn trả nợ 14 ngày tới, task đang làm (như trang Cảnh báo & nhắc việc)
+    // Nhắc việc: giấy tờ sắp hết hạn, lịch 7 ngày tới, hẹn trả nợ 14 ngày tới, đánh giá vendor còn ≤ 7 ngày, task đang làm (như trang Cảnh báo & nhắc việc)
     const DOCS = ['BANGCAP', 'Chungchi_congviec', 'Quyet_dinh'].filter(t => can(t) > 0);
-    const remTs = [...DOCS, ...['Calendar', 'GIAODICH_VAY_MUON', 'Cong_viec_duoc_giao'].filter(t => can(t) > 0)];
+    const remTs = [...DOCS, ...['Calendar', 'GIAODICH_VAY_MUON', 'Cong_viec_duoc_giao', 'Danh_gia_vendor'].filter(t => can(t) > 0)];
     const trOk = can('Cong_viec') > 0;
     const warnIt = V.findItem('DASH_CANHBAO');
     // Khoảng thời gian (nhớ trong phiên): transmittal theo ngày nhận tài liệu, task theo ngày giao; Nhắc việc không lọc
@@ -253,6 +253,8 @@
         DB.rows('GIAODICH_VAY_MUON').forEach(r => { const n = r.NgayHenTra ? left(r.NgayHenTra) : null;
           if (n != null && n <= 14 && owing(r.NguoiID) > 0) R.push({ t: 'GIAODICH_VAY_MUON', r, l: 'Trả nợ', k: 'debt', d: r.NgayHenTra, dl: 'hẹn trả', n, b: due(n, 3) }); });
       }
+      if (can('Danh_gia_vendor') > 0) DB.rows('Danh_gia_vendor').filter(SCHEMA.vendorDue).forEach(r => { const d = DB.val('Danh_gia_vendor', r, 'Han_xu_ly'), n = d ? left(d) : null;
+        if (n != null && n <= 7) R.push({ t: 'Danh_gia_vendor', r, l: 'Vendor', k: 'vd', d, dl: 'hạn xử lý', n, b: due(n, 3) }); });
       if (can('Cong_viec_duoc_giao') > 0) DB.rows('Cong_viec_duoc_giao').filter(r => r.Trang_thai === 'Đang xử lý')
         .forEach(r => R.push({ t: 'Cong_viec_duoc_giao', r, l: 'Task', k: 'task', d: r.Ngay_giao, dl: 'giao ngày', n: null, b: { text: 'Đang làm', cls: 'muted' } }));
       R.sort((a, b) => (a.n == null) - (b.n == null) || (a.n != null ? a.n - b.n : String(a.d || '').localeCompare(String(b.d || ''))));
@@ -406,7 +408,13 @@
   // ---------------- DANH SÁCH DẠNG BẢNG (kiểu MS Access, như app Phòng TCXL — js/grid.js) ----------------
   // Chọn / đổi thứ tự cột, sắp xếp + lọc từng cột (lưu trên máy), xuất Excel; dòng tổng (list.sum, list.sumSplit),
   // lọc thời gian (list.range). Cột mặc định: list.tcols trong schema.js. Mở kèm bộ lọc: #/i/<mục>?<cột>=<giá trị>
+  // Bảng mới trong app nhưng máy chủ chưa có (chưa dán Code.gs mới / chưa chạy setup) → báo rõ, không để nhập rồi mất
+  const missOf = (...ts) => ts.filter(t => DB.miss[t]);
+  const missHtml = (...ts) => missOf(...ts).length ? `<div class="card fwarn">${Icon('alert')}<span>Máy chủ chưa có bảng ${missOf(...ts).map(t => `<b>${esc(t)}</b>`).join(', ')} nên chưa lưu được.
+    Quản trị viên cần dán <b>Code.gs</b> mới, chạy <b>setup()</b>, triển khai phiên bản mới rồi bấm nút ⟳ trên app.</span></div>` : '';
   V.gridList = async it => {
+    // list.alt: nút chuyển sang bảng khác cùng mục (máy tính: trên thanh tìm; điện thoại: cạnh ô thời gian)
+    const altBtn = cls => { const a = (TT()[it.table].list || {}).alt; return a ? `<a class="btn ghost ${cls}" href="#/i/${enc(a.key)}" title="${esc(a.d || '')}">${Icon(a.ic || 'table')}<span>${esc(a.l)}</span></a>` : ''; };
     const key = it.key, t = it.table, def = TT()[t], L = def.list || {};
     App.head(it.label, { back: true });
     App.loading();
@@ -427,11 +435,12 @@
 
     App.main.innerHTML = `<div class="lbar">
         <label class="lsearch">${Icon('search')}<input type="search" placeholder="Tìm trong ${esc(it.label.toLowerCase())}…" value="${esc(st.q)}"></label>
+        ${altBtn('ladd')}
         <button type="button" class="btn ghost ladd" data-cols title="Chọn cột hiển thị, đổi thứ tự cột">${Icon('cols')}<span>Cột</span></button>
         <button type="button" class="btn ghost ladd" data-xlsx title="Xuất Excel các dòng đang hiện (theo bộ lọc)">${Icon('download')}<span>Xuất Excel</span></button>
         ${canAdd ? `<a class="btn ladd" href="${addHref}">${Icon('plus')}<span>Thêm</span></a>` : ''}
       </div>
-      ${dateF ? `<div class="lfil">${V.rangeBox(st.rg, 'Lọc theo ' + dateF.l.toLowerCase())}</div>` : ''}
+      ${missHtml(t)}${dateF ? `<div class="lfil">${V.rangeBox(st.rg, 'Lọc theo ' + dateF.l.toLowerCase())}${altBtn('lalt')}</div>` : ''}
       <div class="lsum" id="lsum"></div><div class="gfbar" id="gfbar" hidden></div>
       <div class="gwrap" id="grid"></div>
       ${canAdd ? `<a class="fab" href="${addHref}" title="Thêm mới" style="--gc:${it.color || 'var(--pri)'}">${Icon('plus')}</a>` : ''}`;
@@ -608,6 +617,7 @@
   // Biểu tượng + màu của mục chứa bảng t (dùng cho dòng không có ảnh)
   const metaOf = t => {
     for (const g of V.items()) for (const it of g.items) if (it.table === t) return { ic: it.ic, color: it.color };
+    if (TT()[t] && TT()[t].permOf) return metaOf(TT()[t].permOf);   // bảng con không có mục riêng trong menu
     return { ic: 'folder', color: 'var(--g7)' };
   };
   // Chữ cái đầu của họ + tên: "Trần Văn An" → "TA"
@@ -754,6 +764,7 @@
     for (const rel of def.related || []) {
       if (tableLv(rel.t) < 1) continue;
       const rows = DB.rows(rel.t).filter(x => String(x[rel.fk]) === String(key));
+      if (rel.hideEmpty && !rows.length) continue;
       const rm = metaOf(rel.t);
       html += `<section class="card rel"><div class="rel-h"><span class="gic" style="--gc:${rm.color}">${Icon(rm.ic)}</span>
         <h3>${esc(rel.l)}</h3><span class="cnt">${rows.length}</span>
@@ -780,8 +791,16 @@
     });
     const del = App.main.querySelector('[data-del]');
     if (del) del.onclick = async () => {
-      if (!(await U.confirm('Xoá "' + title + '"? Thao tác này không hoàn tác được.'))) return;
-      try { await DB.remove(t, key); U.toast('Đã xoá', 'ok'); history.back(); } catch (e) { U.toast(e.message, 'err'); }
+      const cs = def.cascade, kids = cs ? DB.rows(cs.t).filter(x => String(x[cs.fk]) === String(key)) : [];
+      if (!(await U.confirm('Xoá "' + title + '"' + (kids.length ? ` và ${kids.length} ${cs.unit} trong đó` : '') + '? Thao tác này không hoàn tác được.'))) return;
+      try {
+        for (const x of kids) await DB.remove(cs.t, DB.keyOf(cs.t, x));
+        // bản ghi khác cùng bảng đang trỏ tới bản ghi này (vd "Trình lại của thư") → bỏ liên kết
+        if (cs) for (const f of def.fields.filter(f => f.ref === t)) for (const x of DB.rows(t).filter(x => String(x[f.n]) === String(key))) await DB.update(t, { [def.key]: DB.keyOf(t, x), [f.n]: '' });
+        await DB.remove(t, key); U.toast('Đã xoá', 'ok');
+        const h0 = location.hash; history.back();   // vừa sửa xong rồi xoá: trang trước vẫn là chính bản ghi này → về danh sách
+        setTimeout(() => { if (location.hash === h0) location.replace('#/i/' + t); }, 300);
+      } catch (e) { U.toast(e.message, 'err'); }
     };
   };
 
@@ -983,8 +1002,8 @@
         else input = V.pickInput(nm, v, [...f.opts, ...(v && !f.opts.includes(v) ? [v] : [])].map(o => ({ v: o, l: o })));
         break;
       case 'ref': {
-        const rows = DB.rows(f.ref).slice().sort((a, b) => DB.title(f.ref, a).localeCompare(DB.title(f.ref, b), 'vi', { numeric: true }));
-        if (rows.length && rows.length <= SEG_MAX && (!v || DB.get(f.ref, v))) {
+        const rows = DB.rows(f.ref).filter(x => !(f.ref === t && !isNew && String(DB.keyOf(t, x)) === String(r[def.key]))).sort((a, b) => DB.title(f.ref, a).localeCompare(DB.title(f.ref, b), 'vi', { numeric: true }));
+        if (!f.pick && rows.length && rows.length <= SEG_MAX && (!v || DB.get(f.ref, v))) {
           input = seg(rows.map(x => ({ v: String(DB.keyOf(f.ref, x)), l: DB.title(f.ref, x) })), v);
         } else {
           const opts = rows.map(x => ({ v: String(DB.keyOf(f.ref, x)), l: DB.title(f.ref, x), s: DB.sub(f.ref, x) }));
@@ -1032,7 +1051,7 @@
   function inlineCard(IL, rows) {
     return `<div class="card form ilist" style="--icols:${IL.cols.map(c => c.w || '1fr').join(' ')}">
       <div class="fsec"><span class="gic" style="--gc:var(--pri)">${Icon(IL.ic || 'file')}</span>${esc(IL.label)}<span class="cnt" data-icnt>0</span></div>
-      <p class="muted small ihint">Mỗi dòng 1 ${esc(IL.unit)}. Có thể chép nhiều dòng từ Excel (các cột ${IL.cols.map(c => c.l).join(' · ')}) rồi dán vào ô ${esc(IL.cols[0].l)}.</p>
+      <p class="muted small ihint">Mỗi dòng 1 ${esc(IL.unit)}. Có thể chép nhiều dòng từ Excel (các cột ${IL.cols.map(c => c.l).join(' · ')}) rồi dán vào ô ${esc(IL.cols[0].l)}.${IL.hint ? ' ' + esc(IL.hint) : ''}</p>
       <div class="irows"><div class="irow ihd" aria-hidden="true"><span>#</span>${IL.cols.map(c => `<span>${esc(c.l)}${c === IL.cols[0] ? ' <b class="req">*</b>' : ''}</span>`).join('')}<span></span></div>
         <div data-ilist>${(rows.length ? rows : [null]).map(d => inlineRow(IL, d)).join('')}</div></div>
       <button type="button" class="btn ghost sm iadd" data-iadd>${Icon('plus', 'sm')}Thêm ${esc(IL.unit)}</button></div>`;
@@ -1148,6 +1167,7 @@
     const noCol = window.APP_CONFIG.mode === 'live' && have.length ? fields.filter(f => have.every(x => !(f.n in x))) : [];
 
     App.main.innerHTML = `<form class="fwrap" novalidate>
+      ${missHtml(t, ...(IL ? [IL.t] : []))}
       ${noCol.length ? `<div class="card fwarn">${Icon('alert')}<span>Google Sheet (tab <b>${esc(def.sheet || t)}</b>) chưa có cột
         ${noCol.map(f => `<b>${esc(f.n)}</b>`).join(', ')} — ${esc(noCol.map(f => f.l).join(', '))} sẽ không được lưu.
         Thêm tên cột đó vào hàng tiêu đề (hàng 1) của tab rồi tải lại app.</span></div>` : ''}
@@ -1211,7 +1231,8 @@
     const markErr = (f, msg) => {
       const box = q(`.fld[data-f="${CSS.escape(f.n)}"]`); if (!box) return;
       box.classList.add('err');
-      if (!box.querySelector('.ferr')) box.insertAdjacentHTML('beforeend', `<small class="ferr">${esc(msg)}</small>`);
+      const fe = box.querySelector('.ferr');
+      if (fe) fe.textContent = msg; else box.insertAdjacentHTML('beforeend', `<small class="ferr">${esc(msg)}</small>`);
     };
     form.addEventListener('input', e => { const b = e.target.closest('.fld'); if (b) b.classList.remove('err'); });
     if (IL) inlineWire(form, IL, () => { dirty = true; });
@@ -1219,6 +1240,7 @@
 
     form.onsubmit = async e => {
       e.preventDefault();
+      if (missOf(t, ...(IL ? [IL.t] : [])).length) return U.toast('Máy chủ chưa có bảng này — chưa lưu được', 'err');
       form.querySelectorAll('.fld.err').forEach(b => b.classList.remove('err'));
       const out = {}, missing = [], uploads = [], badDate = [];
       for (const f of fields) {
@@ -1255,11 +1277,12 @@
       // Bảng con: dòng trống bỏ qua; dòng thiếu cột đầu (vd Mã tài liệu) hoặc trùng nhau → báo, không lưu
       const iRows = IL ? inlineRows(form, IL) : [];
       if (IL) {
-        const c0 = IL.cols[0], seen = new Map(), bad = [];
+        const c0 = IL.cols[0], seen = new Map(), bad = [], uq = IL.uniq || [c0.n];   // uniq: các cột ghép lại không được trùng (mặc định cột đầu)
+        const uql = uq.map(n => IL.cols.find(c => c.n === n).l.toLowerCase()).join(' + ');
         iRows.forEach(x => {
-          const k0 = U.norm(x.v[c0.n]);
-          if (!k0) bad.push([x, 'Thiếu ' + c0.l.toLowerCase()]);
-          else if (seen.has(k0)) bad.push([x, 'Trùng ' + c0.l.toLowerCase() + ' với dòng ' + seen.get(k0)]);
+          const k0 = uq.map(n => U.norm(x.v[n]).trim()).join('|');
+          if (!x.v[c0.n]) bad.push([x, 'Thiếu ' + c0.l.toLowerCase()]);
+          else if (seen.has(k0)) bad.push([x, 'Trùng ' + uql + ' với dòng ' + seen.get(k0)]);
           else seen.set(k0, x.no);
         });
         if (bad.length) {
@@ -1268,6 +1291,14 @@
           return U.toast(`Dòng ${bad[0][0].no}: ${bad[0][1]}`, 'err');
         }
       }
+      // Kiểm tra riêng của bảng (schema check): có thể sửa giá trị, báo lỗi theo cột, hoặc hỏi lại
+      const ck = def.check ? def.check(out, IL ? iRows.map(x => x.v) : null) || {} : {};
+      if (ck.errs && ck.errs.length) {
+        ck.errs.forEach(([n, m]) => markErr({ n }, m));
+        q('.fld.err')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return U.toast(ck.errs[0][1], 'err');
+      }
+      if (ck.ask && !(await U.confirm(ck.ask))) return;
       const iDel = IL ? iOld.filter(o => !iRows.some(x => x.id && x.id === String(DB.keyOf(IL.t, o)))) : [];
       if (iDel.length && !(await U.confirm(`Xoá ${iDel.length} ${IL.unit} đã bỏ khỏi danh sách (${iDel.map(o => o[IL.cols[0].n]).filter(Boolean).slice(0, 3).join(', ')}${iDel.length > 3 ? '…' : ''})?`))) return;
       const k = savedKey || (isNew ? (def.keyEditable ? out[def.key] : U.uid()) : key);
@@ -1299,7 +1330,7 @@
         if (IL) await inlineSave(IL, k, out, iRows, iOld, iDel, btn);
         Files.forget(t, k);
         dirty = false;
-        U.toast('Đã lưu', 'ok');
+        U.toast('Đã lưu' + (ck.note ? ' · ' + ck.note : ''), 'ok');
         location.replace('#/r/' + t + '/' + enc(k));
       } catch (err) {
         if (err.message !== 'Đã huỷ') U.toast(err.message, 'err');

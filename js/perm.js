@@ -16,7 +16,10 @@ var PERM_ROW_SCOPE = {
   Kiem_tra_hang: { col: 'Goi_thau', goi: true },
   // Tài liệu đến/đi: theo gói thầu của transmittal cha
   Document_no_In: { col: 'id_transmittal', parent: 'Cong_viec', parentKey: 'id' },
-  Document_no_Out: { col: 'id_transmittal', parent: 'Cong_viec', parentKey: 'id' }
+  Document_no_Out: { col: 'id_transmittal', parent: 'Cong_viec', parentKey: 'id' },
+  // Đánh giá vendor: theo gói thầu; vendor trong thư dùng chung quyền của thư (perm) và gói thầu của thư (parent)
+  Danh_gia_vendor: { col: 'Goi_thau', goi: true },
+  Vendor_danh_gia: { col: 'id_danh_gia', parent: 'Danh_gia_vendor', parentKey: 'id', perm: 'Danh_gia_vendor' }
 };
 
 function permRank(level) { return level === 'edit' ? 2 : level === 'view' ? 1 : 0; }
@@ -39,7 +42,7 @@ function permRowLevel(user, table, row, getParent) {
     if (sc.readOnly) lv = Math.min(lv, 1);
     return lv;
   }
-  lv = permRank(q[table]);
+  lv = permRank(q[sc.perm || table]);
   if (!lv) return 0;
   if (!permGoiOk(user, table, row)) return 0;
   if (sc.parent) {
@@ -57,7 +60,7 @@ function permTableLevel(user, table) {
     Object.keys(q).forEach(function (k) { if (k.indexOf(sc.prefix) === 0) best = Math.max(best, permRank(q[k])); });
     return sc.readOnly ? Math.min(best, 1) : best;
   }
-  return permRank(q[table]);
+  return permRank(q[sc.perm || table]);
 }
 
 if (typeof window !== 'undefined') {
